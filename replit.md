@@ -37,6 +37,10 @@ See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and pa
 - **Description**: Professional Arabic-language video editing tool inspired by CapCut
 
 #### Features
+- **10-Menu Top Bar**: ملف، تحرير، عرض، تأثيرات، صوت، نص، ألوان، حركة، أدوات، تصدير — 500+ actionable items
+- **Font Picker in TextPanel**: 150+ Arabic + 300+ English Google Fonts, searchable with live preview, `loadGoogleFont()` on selection
+- **Color Grading Presets**: Warm, Cool, Vintage, Vivid, Fade, Dramatic, Golden, Teal-Orange, B&W, Sepia
+- **Keyframe Animations Menu**: 8 ready-made animations (Slide In, Zoom, Rotate, Pulse), per-property KF buttons
 - **4 Theme Modes**: Dark (default), Light, Sunset, Neon Cyberpunk
 - **3D Glassmorphism UI** with animated neon effects
 - **Interactive Timeline**: Multi-track editing with clips (video, audio, text, effects, image)

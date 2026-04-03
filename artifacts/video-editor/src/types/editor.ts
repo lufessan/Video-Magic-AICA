@@ -2,6 +2,21 @@ export type Theme = 'dark' | 'light' | 'sunset' | 'neon';
 
 export type TrackType = 'video' | 'audio' | 'text' | 'effect' | 'image';
 
+export type EasingType = 'linear' | 'ease-in' | 'ease-out' | 'ease-in-out' | 'bounce' | 'elastic';
+
+export type KeyframeProperty = 
+  | 'x' | 'y' | 'scaleX' | 'scaleY' | 'rotation' | 'opacity' 
+  | 'volume' | 'fontSize' | 'blur' | 'brightness' | 'contrast' | 'saturate';
+
+export interface Keyframe {
+  id: string;
+  clipId: string;
+  property: KeyframeProperty;
+  time: number;
+  value: number;
+  easing: EasingType;
+}
+
 export interface Clip {
   id: string;
   type: TrackType;
@@ -17,16 +32,34 @@ export interface Clip {
   transition?: string;
   text?: string;
   fontSize?: number;
+  fontFamily?: string;
   fontColor?: string;
+  fontWeight?: string;
+  textAlign?: string;
   x?: number;
   y?: number;
+  scaleX?: number;
+  scaleY?: number;
+  rotation?: number;
   width?: number;
   height?: number;
   audioMuted?: boolean;
   reversed?: boolean;
   flippedX?: boolean;
+  flippedY?: boolean;
   url?: string;
   trimStart?: number;
+  blendMode?: string;
+  shadowColor?: string;
+  shadowBlur?: number;
+  borderRadius?: number;
+  brightness?: number;
+  contrast?: number;
+  saturate?: number;
+  blur?: number;
+  fadeIn?: number;
+  fadeOut?: number;
+  locked?: boolean;
 }
 
 export interface Track {
@@ -37,6 +70,9 @@ export interface Track {
   muted?: boolean;
   locked?: boolean;
   height: number;
+  visible?: boolean;
+  solo?: boolean;
+  color?: string;
 }
 
 export interface Project {
@@ -49,6 +85,8 @@ export interface Project {
   tracks: Track[];
   createdAt: Date;
   updatedAt: Date;
+  aspectRatio?: string;
+  backgroundColor?: string;
 }
 
 export interface Filter {
@@ -126,8 +164,9 @@ export type ActivePanel =
   | 'sounds'
   | 'ai' 
   | 'templates'
-  | 'stickers';
+  | 'stickers'
+  | 'keyframes';
 
 export type MediaSource = 'local' | 'pexels' | 'freesound' | 'web' | 'generated';
 
-export type MenuType = 'file' | 'edit' | 'view' | 'effects' | 'audio' | 'text' | 'export' | null;
+export type MenuType = 'file' | 'edit' | 'view' | 'effects' | 'audio' | 'text' | 'export' | 'color' | 'motion' | 'tools' | null;
