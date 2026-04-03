@@ -1,19 +1,19 @@
 import { useState, useRef, useEffect } from 'react';
 import { useEditorStore } from '../store/editorStore';
-import { MenuType, Theme } from '../types/editor';
+import { MenuType, Theme, TrackType } from '../types/editor';
 import {
   Film, Edit3, Eye, Sparkles, Music, Type, Download,
   Save, FolderOpen, Plus, Undo, Redo, Copy, Scissors,
-  Clipboard, Settings, Sun, Moon, Sunset, Zap, 
-  ChevronDown, Monitor, FileVideo, Share2, HelpCircle,
-  Grid3X3, Magnet, Volume2, VolumeX, Info, Keyboard
+  Clipboard, Sun, Moon, Zap,
+  ChevronDown, FileVideo, Share2,
+  Grid3X3, Magnet, Volume2, VolumeX,
 } from 'lucide-react';
 
-const THEMES: { id: Theme; label: string; icon: React.ReactNode; class: string }[] = [
-  { id: 'dark', label: 'داكن فاخر', icon: <Moon size={14} />, class: '' },
-  { id: 'light', label: 'فاتح نظيف', icon: <Sun size={14} />, class: 'theme-light' },
-  { id: 'sunset', label: 'غروب الشمس', icon: <span>🌅</span>, class: 'theme-sunset' },
-  { id: 'neon', label: 'نيون سيبراني', icon: <Zap size={14} />, class: 'theme-neon' },
+const THEMES: { id: Theme; label: string; icon: React.ReactNode }[] = [
+  { id: 'dark', label: 'داكن فاخر', icon: <Moon size={14} /> },
+  { id: 'light', label: 'فاتح نظيف', icon: <Sun size={14} /> },
+  { id: 'sunset', label: 'غروب الشمس', icon: <span>🌅</span> },
+  { id: 'neon', label: 'نيون سيبراني', icon: <Zap size={14} /> },
 ];
 
 interface MenuItemDef {
@@ -22,8 +22,89 @@ interface MenuItemDef {
   icon?: React.ReactNode;
   divider?: boolean;
   action?: () => void;
-  submenu?: MenuItemDef[];
   disabled?: boolean;
+}
+
+function saveProject() {
+  const state = useEditorStore.getState();
+  const json = JSON.stringify({ project: state.project, theme: state.theme }, null, 2);
+  const blob = new Blob([json], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${state.project.name || 'مشروع'}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function exportProjectInfo() {
+  const state = useEditorStore.getState();
+  const lines = [
+    `اسم المشروع: ${state.project.name}`,
+    `المدة: ${state.project.duration} ثانية`,
+    `الدقة: ${state.project.width}×${state.project.height}`,
+    `الطبقات: ${state.project.tracks.length}`,
+    '',
+    ...state.project.tracks.map(t =>
+      `طبقة "${t.name}" (${t.type}): ${t.clips.length} مقطع\n` +
+      t.clips.map(c => `  - ${c.name}: ${c.startTime.toFixed(1)}s → ${(c.startTime + c.duration).toFixed(1)}s`).join('\n')
+    ),
+  ];
+  const text = lines.join('\n');
+  const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${state.project.name || 'مشروع'}-تقرير.txt`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function loadProject() {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = '.json';
+  input.onchange = (e) => {
+    const file = (e.target as HTMLInputElement).files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      try {
+        const data = JSON.parse(ev.target?.result as string);
+        if (data.project) {
+          useEditorStore.setState({ project: data.project });
+          if (data.theme) useEditorStore.setState({ theme: data.theme });
+        }
+      } catch {
+        alert('ملف غير صالح');
+      }
+    };
+    reader.readAsText(file);
+  };
+  input.click();
+}
+
+function createNewProject() {
+  if (!window.confirm('هل تريد إنشاء مشروع جديد؟ ستفقد التغييرات غير المحفوظة.')) return;
+  useEditorStore.setState({
+    project: {
+      id: `project-${Date.now()}`,
+      name: 'مشروع جديد',
+      duration: 60,
+      fps: 30,
+      width: 1920,
+      height: 1080,
+      tracks: [
+        { id: `track-video-${Date.now()}`, type: 'video', name: 'فيديو 1', clips: [], muted: false, locked: false, height: 60 },
+        { id: `track-audio-${Date.now()}`, type: 'audio', name: 'صوت 1', clips: [], muted: false, locked: false, height: 50 },
+      ],
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    },
+    currentTime: 0,
+    selectedClipId: null,
+    isPlaying: false,
+  });
 }
 
 export default function TopMenuBar() {
@@ -31,7 +112,12 @@ export default function TopMenuBar() {
   const [activeMenu, setActiveMenu] = useState<MenuType>(null);
   const [editingName, setEditingName] = useState(false);
   const [projectName, setProjectName] = useState(project.name);
+  const [notification, setNotification] = useState('');
   const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setProjectName(project.name);
+  }, [project.name]);
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -43,7 +129,47 @@ export default function TopMenuBar() {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const currentTheme = THEMES.find(t => t.id === theme);
+  // Keyboard shortcuts
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey) {
+        if (e.key === 's') { e.preventDefault(); handleSave(); }
+        if (e.key === 'z') { e.preventDefault(); useEditorStore.getState().undo(); }
+        if (e.key === 'y') { e.preventDefault(); useEditorStore.getState().redo(); }
+        if (e.key === '=') { e.preventDefault(); useEditorStore.getState().setZoom(useEditorStore.getState().zoom * 1.2); }
+        if (e.key === '-') { e.preventDefault(); useEditorStore.getState().setZoom(useEditorStore.getState().zoom / 1.2); }
+        if (e.key === '0') { e.preventDefault(); useEditorStore.getState().setZoom(1); }
+      }
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        const { selectedClipId, removeClip } = useEditorStore.getState();
+        if (selectedClipId && document.activeElement === document.body) {
+          removeClip(selectedClipId);
+        }
+      }
+      if (e.key === ' ' && document.activeElement === document.body) {
+        e.preventDefault();
+        const { isPlaying, setIsPlaying } = useEditorStore.getState();
+        setIsPlaying(!isPlaying);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const showNotification = (msg: string) => {
+    setNotification(msg);
+    setTimeout(() => setNotification(''), 2500);
+  };
+
+  const handleSave = () => {
+    saveProject();
+    showNotification('تم حفظ المشروع بنجاح ✓');
+  };
+
+  const handleExport = () => {
+    exportProjectInfo();
+    showNotification('تم تصدير تقرير المشروع ✓');
+  };
 
   const menus: { id: MenuType; label: string; icon: React.ReactNode; items: MenuItemDef[] }[] = [
     {
@@ -51,15 +177,13 @@ export default function TopMenuBar() {
       label: 'ملف',
       icon: <Film size={14} />,
       items: [
-        { label: 'مشروع جديد', shortcut: 'Ctrl+N', icon: <Plus size={12} />, action: () => {} },
-        { label: 'فتح مشروع', shortcut: 'Ctrl+O', icon: <FolderOpen size={12} />, action: () => {} },
+        { label: 'مشروع جديد', shortcut: 'Ctrl+N', icon: <Plus size={12} />, action: createNewProject },
+        { label: 'فتح مشروع', shortcut: 'Ctrl+O', icon: <FolderOpen size={12} />, action: loadProject },
         { divider: true, label: '' },
-        { label: 'حفظ', shortcut: 'Ctrl+S', icon: <Save size={12} />, action: () => {} },
-        { label: 'حفظ باسم', shortcut: 'Ctrl+Shift+S', action: () => {} },
+        { label: 'حفظ المشروع', shortcut: 'Ctrl+S', icon: <Save size={12} />, action: handleSave },
+        { label: 'تصدير تقرير', action: exportProjectInfo },
         { divider: true, label: '' },
-        { label: 'استيراد وسائط', shortcut: 'Ctrl+I', action: () => {} },
-        { divider: true, label: '' },
-        { label: 'خصائص المشروع', icon: <Settings size={12} />, action: () => {} },
+        { label: 'استيراد وسائط', action: () => useEditorStore.getState().setActivePanel('media') },
       ]
     },
     {
@@ -67,15 +191,37 @@ export default function TopMenuBar() {
       label: 'تحرير',
       icon: <Edit3 size={14} />,
       items: [
-        { label: 'تراجع', shortcut: 'Ctrl+Z', icon: <Undo size={12} />, action: () => {} },
-        { label: 'إعادة', shortcut: 'Ctrl+Y', icon: <Redo size={12} />, action: () => {} },
+        { label: 'تراجع', shortcut: 'Ctrl+Z', icon: <Undo size={12} />, action: () => useEditorStore.getState().undo() },
+        { label: 'إعادة', shortcut: 'Ctrl+Y', icon: <Redo size={12} />, action: () => useEditorStore.getState().redo() },
         { divider: true, label: '' },
-        { label: 'نسخ', shortcut: 'Ctrl+C', icon: <Copy size={12} />, action: () => {} },
-        { label: 'قص', shortcut: 'Ctrl+X', icon: <Scissors size={12} />, action: () => {} },
-        { label: 'لصق', shortcut: 'Ctrl+V', icon: <Clipboard size={12} />, action: () => {} },
+        { label: 'نسخ مقطع', shortcut: 'Ctrl+C', icon: <Copy size={12} />, action: () => {
+          const { selectedClipId, project } = useEditorStore.getState();
+          if (!selectedClipId) return;
+          for (const track of project.tracks) {
+            const clip = track.clips.find(c => c.id === selectedClipId);
+            if (clip) {
+              (window as unknown as Record<string, unknown>).__copiedClip = { ...clip };
+              showNotification('تم نسخ المقطع ✓');
+              break;
+            }
+          }
+        }},
+        { label: 'لصق مقطع', shortcut: 'Ctrl+V', icon: <Clipboard size={12} />, action: () => {
+          const copied = (window as unknown as Record<string, unknown>).__copiedClip as { type: TrackType; name: string; duration: number; color: string; startTime: number } | undefined;
+          if (!copied) return;
+          const { project, addClip, currentTime } = useEditorStore.getState();
+          const track = project.tracks.find(t => t.type === copied.type) || project.tracks[0];
+          if (track) {
+            addClip(track.id, { ...copied, startTime: currentTime, name: `${copied.name} (نسخة)` });
+            showNotification('تم لصق المقطع ✓');
+          }
+        }},
         { divider: true, label: '' },
+        { label: 'حذف المقطع المحدد', shortcut: 'Delete', action: () => {
+          const { selectedClipId, removeClip } = useEditorStore.getState();
+          if (selectedClipId) removeClip(selectedClipId);
+        }},
         { label: 'تحديد الكل', shortcut: 'Ctrl+A', action: () => {} },
-        { label: 'حذف المحدد', shortcut: 'Delete', action: () => {} },
       ]
     },
     {
@@ -86,9 +232,9 @@ export default function TopMenuBar() {
         { label: showGrid ? 'إخفاء الشبكة' : 'إظهار الشبكة', shortcut: 'Ctrl+\'', icon: <Grid3X3 size={12} />, action: toggleGrid },
         { label: snapToGrid ? 'إلغاء المحاذاة' : 'تفعيل المحاذاة', shortcut: 'Ctrl+\\', icon: <Magnet size={12} />, action: toggleSnap },
         { divider: true, label: '' },
-        { label: 'تكبير', shortcut: 'Ctrl+=', action: () => useEditorStore.getState().setZoom(useEditorStore.getState().zoom * 1.2) },
-        { label: 'تصغير', shortcut: 'Ctrl+-', action: () => useEditorStore.getState().setZoom(useEditorStore.getState().zoom / 1.2) },
-        { label: 'ملاءمة للشاشة', shortcut: 'Ctrl+0', action: () => useEditorStore.getState().setZoom(1) },
+        { label: 'تكبير الخط الزمني', shortcut: 'Ctrl+=', action: () => useEditorStore.getState().setZoom(useEditorStore.getState().zoom * 1.2) },
+        { label: 'تصغير الخط الزمني', shortcut: 'Ctrl+-', action: () => useEditorStore.getState().setZoom(useEditorStore.getState().zoom / 1.2) },
+        { label: 'حجم افتراضي', shortcut: 'Ctrl+0', action: () => useEditorStore.getState().setZoom(1) },
         { divider: true, label: '' },
         ...THEMES.map(t => ({
           label: t.label,
@@ -106,9 +252,9 @@ export default function TopMenuBar() {
         { label: 'مكتبة الفلاتر', action: () => useEditorStore.getState().setActivePanel('filters') },
         { label: 'الانتقالات', action: () => useEditorStore.getState().setActivePanel('transitions') },
         { label: 'المؤثرات البصرية', action: () => useEditorStore.getState().setActivePanel('effects') },
+        { label: 'الملصقات', action: () => useEditorStore.getState().setActivePanel('stickers') },
         { divider: true, label: '' },
-        { label: 'إزالة الخلفية', icon: <Sparkles size={12} />, action: () => useEditorStore.getState().setActivePanel('ai') },
-        { label: 'تحسين الفيديو بالذكاء الاصطناعي', action: () => useEditorStore.getState().setActivePanel('ai') },
+        { label: 'إزالة الخلفية (ذكاء اصطناعي)', icon: <Sparkles size={12} />, action: () => useEditorStore.getState().setActivePanel('ai') },
       ]
     },
     {
@@ -121,9 +267,9 @@ export default function TopMenuBar() {
         { label: 'مكتبة الموسيقى المجانية', action: () => useEditorStore.getState().setActivePanel('music') },
         { label: 'إضافة صوت', action: () => useEditorStore.getState().setActivePanel('media') },
         { divider: true, label: '' },
-        { label: 'إزالة الضجيج', action: () => useEditorStore.getState().setActivePanel('ai') },
+        { label: 'تحويل نص لصوت (TTS)', action: () => useEditorStore.getState().setActivePanel('ai') },
         { label: 'توليد موسيقى بالذكاء الاصطناعي', action: () => useEditorStore.getState().setActivePanel('ai') },
-        { label: 'تحويل نص لصوت', action: () => useEditorStore.getState().setActivePanel('ai') },
+        { label: 'التعرف على الكلام', action: () => useEditorStore.getState().setActivePanel('ai') },
       ]
     },
     {
@@ -133,9 +279,10 @@ export default function TopMenuBar() {
       items: [
         { label: 'إضافة نص', action: () => useEditorStore.getState().setActivePanel('text') },
         { label: 'قوالب النص', action: () => useEditorStore.getState().setActivePanel('text') },
+        { label: 'الملصقات والرموز', action: () => useEditorStore.getState().setActivePanel('stickers') },
         { divider: true, label: '' },
-        { label: 'توليد ترجمة تلقائية', icon: <Sparkles size={12} />, action: () => useEditorStore.getState().setActivePanel('ai') },
-        { label: 'إنشاء عناوين بالذكاء الاصطناعي', action: () => useEditorStore.getState().setActivePanel('ai') },
+        { label: 'ترجمة النص (ذكاء اصطناعي)', icon: <Sparkles size={12} />, action: () => useEditorStore.getState().setActivePanel('ai') },
+        { label: 'التعرف التلقائي على الكلام', action: () => useEditorStore.getState().setActivePanel('ai') },
       ]
     },
     {
@@ -143,15 +290,14 @@ export default function TopMenuBar() {
       label: 'تصدير',
       icon: <Download size={14} />,
       items: [
-        { label: 'تصدير فيديو (MP4)', icon: <FileVideo size={12} />, action: () => {} },
-        { label: 'تصدير بجودة 4K', action: () => {} },
-        { label: 'تصدير بجودة 1080p', action: () => {} },
-        { label: 'تصدير بجودة 720p', action: () => {} },
+        { label: 'حفظ المشروع (.json)', icon: <Save size={12} />, action: handleSave },
+        { label: 'فتح مشروع محفوظ', icon: <FolderOpen size={12} />, action: loadProject },
         { divider: true, label: '' },
-        { label: 'تصدير GIF', action: () => {} },
-        { label: 'تصدير MP3 (صوت فقط)', action: () => {} },
+        { label: 'تصدير تقرير المشروع', icon: <FileVideo size={12} />, action: handleExport },
         { divider: true, label: '' },
-        { label: 'مشاركة', icon: <Share2 size={12} />, action: () => {} },
+        { label: 'مشاركة (نسخ رابط)', icon: <Share2 size={12} />, action: () => {
+          navigator.clipboard.writeText(window.location.href).then(() => showNotification('تم نسخ الرابط ✓'));
+        }},
       ]
     },
   ];
@@ -169,22 +315,37 @@ export default function TopMenuBar() {
   return (
     <div
       ref={menuRef}
-      className="flex items-center h-11 px-3 gap-1 border-b select-none"
+      className="flex items-center h-11 px-3 gap-1 border-b select-none relative"
       style={{
         background: 'hsl(var(--card))',
         borderColor: 'hsl(var(--border))',
         boxShadow: '0 1px 0 rgba(0,0,0,0.3), 0 2px 8px rgba(0,0,0,0.2)',
+        zIndex: 50,
       }}
     >
-      {/* Logo */}
-      <div className="flex items-center gap-2 ml-3 ml-4">
-        <div className="relative">
-          <div className="w-7 h-7 rounded-lg flex items-center justify-center neon-glow-rotate" 
-            style={{ background: 'linear-gradient(135deg, var(--neon-blue), var(--neon-purple))' }}>
-            <Film size={14} className="text-white" />
-          </div>
+      {/* Notification toast */}
+      {notification && (
+        <div
+          className="absolute top-full right-1/2 translate-x-1/2 mt-2 px-4 py-2 rounded-lg text-xs font-medium z-50 pointer-events-none"
+          style={{
+            background: 'hsl(var(--primary))',
+            color: 'white',
+            boxShadow: '0 4px 20px hsl(var(--primary) / 0.4)',
+          }}
+        >
+          {notification}
         </div>
-        <span className="text-xs font-bold gradient-text hidden sm:block">مونتاج AI</span>
+      )}
+
+      {/* Logo */}
+      <div className="flex items-center gap-2 ml-3">
+        <div
+          className="w-7 h-7 rounded-lg flex items-center justify-center"
+          style={{ background: 'linear-gradient(135deg, hsl(var(--primary)), hsl(263 75% 50%))' }}
+        >
+          <Film size={14} className="text-white" />
+        </div>
+        <span className="text-xs font-bold hidden sm:block" style={{ color: 'hsl(var(--primary))' }}>مونتاج AI</span>
       </div>
 
       {/* Menus */}
@@ -193,15 +354,14 @@ export default function TopMenuBar() {
           <div key={menu.id} className="relative">
             <button
               onClick={() => handleMenuClick(menu.id)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-md transition-all duration-150 ${
-                activeMenu === menu.id
-                  ? 'text-white'
-                  : 'text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))]'
-              }`}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded-md transition-all duration-150"
               style={activeMenu === menu.id ? {
                 background: 'hsl(var(--primary))',
+                color: 'white',
                 boxShadow: '0 0 10px hsl(var(--primary) / 0.5)',
-              } : {}}
+              } : {
+                color: 'hsl(var(--muted-foreground))',
+              }}
             >
               {menu.icon}
               <span className="font-medium">{menu.label}</span>
@@ -210,11 +370,11 @@ export default function TopMenuBar() {
 
             {activeMenu === menu.id && (
               <div
-                className="absolute top-full right-0 mt-1 min-w-[200px] py-1 rounded-xl z-50 fade-scale-in"
+                className="absolute top-full right-0 mt-1 min-w-[220px] py-1 rounded-xl z-50"
                 style={{
                   background: 'hsl(var(--popover))',
                   border: '1px solid hsl(var(--border))',
-                  boxShadow: '0 20px 60px rgba(0,0,0,0.5), 0 0 0 1px rgba(255,255,255,0.05)',
+                  boxShadow: '0 20px 60px rgba(0,0,0,0.5)',
                   backdropFilter: 'blur(20px)',
                 }}
               >
@@ -226,10 +386,8 @@ export default function TopMenuBar() {
                       key={idx}
                       onClick={() => handleItemClick(item)}
                       disabled={item.disabled}
-                      className={`w-full flex items-center justify-between gap-3 px-3 py-1.5 text-xs text-right transition-all duration-100 ${
-                        item.disabled
-                          ? 'opacity-40 cursor-not-allowed'
-                          : 'hover:bg-white/5 hover:text-white'
+                      className={`w-full flex items-center justify-between gap-3 px-3 py-1.5 text-xs text-right transition-all ${
+                        item.disabled ? 'opacity-40 cursor-not-allowed' : 'hover:bg-white/5 hover:text-white cursor-pointer'
                       }`}
                     >
                       <div className="flex items-center gap-2">
@@ -237,7 +395,7 @@ export default function TopMenuBar() {
                         <span>{item.label}</span>
                       </div>
                       {item.shortcut && (
-                        <span className="text-[10px] text-[hsl(var(--muted-foreground))] font-mono">{item.shortcut}</span>
+                        <span className="text-[10px] text-[hsl(var(--muted-foreground))] font-mono shrink-0">{item.shortcut}</span>
                       )}
                     </button>
                   )
@@ -248,7 +406,6 @@ export default function TopMenuBar() {
         ))}
       </div>
 
-      {/* Spacer */}
       <div className="flex-1" />
 
       {/* Project Name */}
@@ -260,18 +417,14 @@ export default function TopMenuBar() {
             onChange={(e) => setProjectName(e.target.value)}
             onBlur={() => { updateProjectName(projectName); setEditingName(false); }}
             onKeyDown={(e) => { if (e.key === 'Enter') { updateProjectName(projectName); setEditingName(false); } }}
-            className="text-xs px-2 py-1 rounded-md border outline-none text-center min-w-0 w-32"
-            style={{
-              background: 'hsl(var(--input))',
-              borderColor: 'hsl(var(--ring))',
-              color: 'hsl(var(--foreground))',
-            }}
+            className="text-xs px-2 py-1 rounded-md border outline-none text-center w-32"
+            style={{ background: 'hsl(var(--input))', borderColor: 'hsl(var(--ring))', color: 'hsl(var(--foreground))' }}
           />
         ) : (
           <button
             onClick={() => setEditingName(true)}
             className="text-xs px-2 py-1 rounded-md hover:bg-white/5 transition-colors"
-            style={{ color: 'hsl(var(--foreground))' }}
+            title="انقر للتعديل"
           >
             {project.name}
           </button>
@@ -285,13 +438,15 @@ export default function TopMenuBar() {
             key={t.id}
             title={t.label}
             onClick={() => setTheme(t.id)}
-            className={`w-6 h-6 rounded-md flex items-center justify-center text-xs transition-all duration-200 ${
-              theme === t.id ? 'scale-110' : 'opacity-50 hover:opacity-80'
-            }`}
+            className="w-6 h-6 rounded-md flex items-center justify-center text-xs transition-all duration-200"
             style={theme === t.id ? {
               background: 'hsl(var(--primary))',
               boxShadow: '0 0 8px hsl(var(--primary) / 0.6)',
-            } : { background: 'hsl(var(--secondary))' }}
+              transform: 'scale(1.1)',
+            } : {
+              background: 'hsl(var(--secondary))',
+              opacity: 0.6,
+            }}
           >
             {t.icon}
           </button>
@@ -301,14 +456,17 @@ export default function TopMenuBar() {
       {/* Save + Export */}
       <div className="flex items-center gap-1 ml-1">
         <button
-          className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg transition-all hover:brightness-110 btn-neon"
+          onClick={handleSave}
+          className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg transition-all hover:brightness-110"
           style={{ background: 'hsl(var(--secondary))', color: 'hsl(var(--secondary-foreground))' }}
+          title="Ctrl+S"
         >
           <Save size={12} />
           <span>حفظ</span>
         </button>
         <button
-          className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg transition-all btn-neon"
+          onClick={handleExport}
+          className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg transition-all"
           style={{
             background: 'linear-gradient(135deg, hsl(var(--primary)), hsl(263 75% 50%))',
             color: 'hsl(var(--primary-foreground))',

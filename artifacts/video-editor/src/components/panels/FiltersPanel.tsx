@@ -72,10 +72,11 @@ export default function FiltersPanel() {
             <button
               key={filter.id}
               onClick={() => applyFilter(filter.id)}
-              className={`relative rounded-lg overflow-hidden transition-all hover:scale-[1.03] ${
-                selectedFilter === filter.id ? 'ring-2' : ''
-              }`}
-              style={selectedFilter === filter.id ? { ringColor: 'hsl(var(--primary))' } : {}}
+              className="relative rounded-lg overflow-hidden transition-all hover:scale-[1.03]"
+              style={selectedFilter === filter.id ? {
+                outline: '2px solid hsl(var(--primary))',
+                outlineOffset: '1px',
+              } : {}}
             >
               <div
                 className="aspect-square flex items-center justify-center text-lg"
