@@ -4,7 +4,7 @@ import {
   Brain, Sparkles, Loader2, Check, Volume2, FileText,
   Languages, Music, Zap, Image, AlertCircle, X, Wand2
 } from 'lucide-react';
-import { translateText as apiTranslate, searchFreesound } from '../../lib/api';
+import { translateText as apiTranslate, searchFreesound, textToSpeech } from '../../lib/api';
 
 type TaskStatus = 'idle' | 'processing' | 'done' | 'error';
 
@@ -13,29 +13,7 @@ interface TaskState {
   progress: number;
   result?: string;
   error?: string;
-}
-
-function useTTS() {
-  const synth = window.speechSynthesis;
-
-  const speak = (text: string, lang = 'ar-SA'): Promise<void> => {
-    return new Promise((resolve, reject) => {
-      if (!synth) { reject(new Error('Web Speech API غير مدعوم')); return; }
-      synth.cancel();
-      const utter = new SpeechSynthesisUtterance(text);
-      utter.lang = lang;
-      utter.rate = 0.9;
-      utter.pitch = 1;
-      const voices = synth.getVoices();
-      const arVoice = voices.find(v => v.lang.startsWith('ar'));
-      if (arVoice) utter.voice = arVoice;
-      utter.onend = () => resolve();
-      utter.onerror = (e) => reject(new Error(e.error));
-      synth.speak(utter);
-    });
-  };
-
-  return { speak, cancel: () => synth?.cancel() };
+  audioUrl?: string;
 }
 
 interface ProgressBarProps { value: number; }
@@ -56,10 +34,10 @@ function ProgressBar({ value }: ProgressBarProps) {
 
 export default function AIPanel() {
   const { addClip, project, currentTime, updateClip } = useEditorStore();
-  const { speak, cancel } = useTTS();
+  const ttsAudioRef = useRef<HTMLAudioElement | null>(null);
 
   const [ttsText, setTtsText] = useState('');
-  const [ttsLang, setTtsLang] = useState('ar-SA');
+  const [ttsVoice, setTtsVoice] = useState('alloy');
   const [tts, setTts] = useState<TaskState>({ status: 'idle', progress: 0 });
 
   const [translateText, setTranslateText] = useState('');
@@ -72,25 +50,40 @@ export default function AIPanel() {
   const [musicMood, setMusicMood] = useState('هادئ');
   const [music, setMusic] = useState<TaskState>({ status: 'idle', progress: 0 });
 
-  // Real TTS using Web Speech API
+  // AI TTS using OpenAI via backend
   const runTTS = async () => {
     if (!ttsText.trim()) return;
-    setTts({ status: 'processing', progress: 30 });
+    setTts({ status: 'processing', progress: 20 });
     try {
-      setTts({ status: 'processing', progress: 60 });
-      await speak(ttsText, ttsLang);
-      setTts({ status: 'done', progress: 100, result: 'تم تشغيل الصوت بنجاح' });
+      setTts(prev => ({ ...prev, progress: 50 }));
+      const audioUrl = await textToSpeech(ttsText, ttsVoice);
+      setTts({ status: 'processing', progress: 80, audioUrl });
+
+      // Play the generated audio
+      if (ttsAudioRef.current) {
+        ttsAudioRef.current.pause();
+        URL.revokeObjectURL(ttsAudioRef.current.src);
+      }
+      const audio = new Audio(audioUrl);
+      ttsAudioRef.current = audio;
+      audio.play().catch(() => {});
+
+      // Estimate duration from text length
+      const estimatedDuration = Math.max(2, ttsText.length * 0.07);
+
       // Add as a clip to audio track
       const audioTrack = project.tracks.find(t => t.type === 'audio');
       if (audioTrack) {
         addClip(audioTrack.id, {
           type: 'audio',
-          name: `TTS: ${ttsText.slice(0, 20)}...`,
+          name: `TTS: ${ttsText.slice(0, 25)}`,
           startTime: currentTime,
-          duration: Math.max(2, ttsText.length * 0.08),
+          duration: estimatedDuration,
+          src: audioUrl,
           color: '#059669',
         });
       }
+      setTts({ status: 'done', progress: 100, result: 'تم توليد الصوت بالذكاء الاصطناعي ✓', audioUrl });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       setTts({ status: 'error', progress: 0, error: msg });
@@ -509,15 +502,17 @@ export default function AIPanel() {
                 style={{ background: 'hsl(var(--input))', border: '1px solid hsl(var(--border))', color: 'hsl(var(--foreground))' }}
               />
               <select
-                value={ttsLang}
-                onChange={(e) => setTtsLang(e.target.value)}
+                value={ttsVoice}
+                onChange={(e) => setTtsVoice(e.target.value)}
                 className="w-full p-1.5 text-[10px] rounded-lg outline-none"
                 style={{ background: 'hsl(var(--input))', border: '1px solid hsl(var(--border))', color: 'hsl(var(--foreground))' }}
               >
-                <option value="ar-SA">عربي</option>
-                <option value="en-US">إنجليزي</option>
-                <option value="fr-FR">فرنسي</option>
-                <option value="de-DE">ألماني</option>
+                <option value="alloy">Alloy - محايد</option>
+                <option value="nova">Nova - أنثوي</option>
+                <option value="echo">Echo - ذكوري</option>
+                <option value="fable">Fable - دافئ</option>
+                <option value="onyx">Onyx - عميق</option>
+                <option value="shimmer">Shimmer - ناعم</option>
               </select>
               <button
                 onClick={runTTS}
@@ -525,7 +520,7 @@ export default function AIPanel() {
                 className="w-full py-1.5 rounded-lg text-[11px] font-medium flex items-center justify-center gap-1.5 transition-all disabled:opacity-50"
                 style={{ background: 'linear-gradient(135deg, hsl(var(--primary)), hsl(263 75% 50%))', color: 'white' }}
               >
-                <Sparkles size={11} /> تحويل للصوت
+                <Sparkles size={11} /> توليد صوت بالذكاء الاصطناعي
               </button>
             </>
           )}

@@ -1,7 +1,7 @@
 import { useState, useRef } from 'react';
 import { Search, Loader2, Play, Pause, Plus, Music, Volume2 } from 'lucide-react';
 import { useEditorStore } from '../../store/editorStore';
-import { searchPixabaySounds, searchFreesound } from '../../lib/api';
+import { searchOpenVerseAudio, searchFreesound } from '../../lib/api';
 
 interface SoundResult {
   id: number | string;
@@ -45,33 +45,34 @@ export default function SoundsPanel() {
     setResults([]);
 
     try {
-      // Run both Pixabay and Freesound searches in parallel
-      const [pixabayData, freesoundData] = await Promise.allSettled([
-        searchPixabaySounds(q),
+      // Search OpenVerse and Freesound in parallel (both free, no key required)
+      const [openVerseData, freesoundData] = await Promise.allSettled([
+        searchOpenVerseAudio(q),
         searchFreesound(q),
       ]);
 
       const sounds: SoundResult[] = [];
 
-      // Handle Pixabay results
-      if (pixabayData.status === 'fulfilled') {
-        const data = pixabayData.value;
-        if (data.hits && Array.isArray(data.hits)) {
-          data.hits.forEach((item) => {
-            sounds.push({
-              id: item.id,
-              name: item.tags || `صوت #${item.id}`,
-              duration: item.duration,
-              previewUrl: item.previewURL,
-              tags: item.tags,
-            });
+      // Handle OpenVerse results
+      if (openVerseData.status === 'fulfilled') {
+        const data = openVerseData.value;
+        if (data.results && Array.isArray(data.results)) {
+          data.results.forEach((item) => {
+            if (item.audio_url) {
+              sounds.push({
+                id: item.id,
+                name: item.title || `صوت`,
+                duration: item.duration || 30,
+                previewUrl: item.audio_url,
+              });
+            }
           });
         }
       }
 
-      // Handle Freesound results
+      // Handle Freesound results (fallback / additional results)
       if (freesoundData.status === 'fulfilled') {
-        const fsData = freesoundData.value as { results?: Array<{ id: number; name: string; duration: number; previews?: { 'preview-hq-mp3'?: string } }> };
+        const fsData = freesoundData.value;
         if (fsData.results && Array.isArray(fsData.results)) {
           fsData.results.forEach((item) => {
             const preview = item.previews?.['preview-hq-mp3'];
@@ -88,15 +89,7 @@ export default function SoundsPanel() {
       }
 
       if (sounds.length === 0) {
-        const pixabayMsg = pixabayData.status === 'fulfilled'
-          ? (pixabayData.value as { message?: string }).message
-          : null;
-        const bothFailed = pixabayData.status === 'rejected' && freesoundData.status === 'rejected';
-        if (pixabayMsg?.includes('not configured') || bothFailed) {
-          setError('أضف PIXABAY_API_KEY أو FREESOUND_TOKEN لتفعيل البحث في مكتبة الأصوات.');
-        } else {
-          setError('لم يتم العثور على أصوات. جرّب كلمة مختلفة.');
-        }
+        setError('لم يتم العثور على أصوات. جرّب كلمة مختلفة مثل: rain, music, birds');
       }
       setResults(sounds);
     } catch (err) {

@@ -42,7 +42,7 @@ router.post("/analyze-clip", async (req, res) => {
 أجب بشكل موجز ومنظم بالعربية فقط.`;
 
     const completion = await openai.chat.completions.create({
-      model: "gpt-5-mini",
+      model: "gpt-4o-mini",
       max_completion_tokens: 512,
       messages: [{ role: "user", content: prompt }],
     });
@@ -67,19 +67,21 @@ router.post("/generate-image", async (req, res) => {
     const openai = getOpenAI();
 
     const result = await openai.images.generate({
-      model: "gpt-image-1",
+      model: "dall-e-3",
       prompt,
       size: "1024x1024",
       n: 1,
+      response_format: "b64_json",
     });
 
     const b64 = result.data?.[0]?.b64_json;
-    if (!b64) {
+    const url = result.data?.[0]?.url;
+    if (!b64 && !url) {
       res.status(500).json({ error: "لم يتم توليد الصورة" });
       return;
     }
 
-    res.json({ b64_json: b64 });
+    res.json({ b64_json: b64, url });
   } catch (err) {
     const msg = err instanceof Error ? err.message : "خطأ غير معروف";
     res.status(500).json({ error: msg });
@@ -110,7 +112,7 @@ router.post("/generate-caption", async (req, res) => {
     const langLabel = langMap[lang] || "العربية";
 
     const completion = await openai.chat.completions.create({
-      model: "gpt-5-mini",
+      model: "gpt-4o-mini",
       max_completion_tokens: 256,
       messages: [{
         role: "user",
@@ -126,6 +128,61 @@ router.post("/generate-caption", async (req, res) => {
   } catch (err) {
     const msg = err instanceof Error ? err.message : "خطأ غير معروف";
     res.status(500).json({ error: msg });
+  }
+});
+
+// Text-to-Speech using OpenAI TTS API
+router.post("/tts", async (req, res) => {
+  try {
+    const { text, voice = "alloy" } = req.body as { text?: string; voice?: string };
+    if (!text?.trim()) {
+      res.status(400).json({ error: "يجب تقديم النص" });
+      return;
+    }
+
+    const openai = getOpenAI();
+
+    const validVoices = ["alloy", "echo", "fable", "onyx", "nova", "shimmer"];
+    const selectedVoice = validVoices.includes(voice) ? voice : "alloy";
+
+    const mp3 = await openai.audio.speech.create({
+      model: "tts-1",
+      voice: selectedVoice as "alloy" | "echo" | "fable" | "onyx" | "nova" | "shimmer",
+      input: text,
+      response_format: "mp3",
+    });
+
+    const buffer = Buffer.from(await mp3.arrayBuffer());
+    res.setHeader("Content-Type", "audio/mpeg");
+    res.setHeader("Content-Length", buffer.length);
+    res.send(buffer);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "خطأ غير معروف";
+    res.status(500).json({ error: msg });
+  }
+});
+
+// Smart background removal suggestion
+router.post("/suggest-background-color", async (req, res) => {
+  try {
+    const { clipName, clipType } = req.body as { clipName?: string; clipType?: string };
+    const openai = getOpenAI();
+
+    const completion = await openai.chat.completions.create({
+      model: "gpt-4o-mini",
+      max_completion_tokens: 128,
+      messages: [{
+        role: "user",
+        content: `اقترح لون خلفية مناسب لإزالة الخلفية من مقطع ${clipType || 'فيديو'} باسم "${clipName || 'غير محدد'}". 
+أجب فقط بكود HEX واحد مثل #00FF00 بدون أي شرح.`,
+      }],
+    });
+
+    const color = completion.choices[0]?.message?.content?.trim() || "#00FF00";
+    const hexMatch = color.match(/#[0-9A-Fa-f]{6}/);
+    res.json({ color: hexMatch ? hexMatch[0] : "#00FF00" });
+  } catch {
+    res.json({ color: "#00FF00" });
   }
 });
 

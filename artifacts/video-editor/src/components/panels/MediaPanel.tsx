@@ -1,39 +1,17 @@
 import { useState, useRef } from 'react';
 import { useEditorStore } from '../../store/editorStore';
 import { MediaItem } from '../../types/editor';
-import { Upload, Search, Plus, Image, Video, Music, Loader2, Globe, Mic, StopCircle, AlertCircle } from 'lucide-react';
-import { searchPexelsPhotos, searchPexelsVideos } from '../../lib/api';
+import { Upload, Search, Plus, Image, Video, Music, Loader2, Globe, Mic, StopCircle, AlertCircle, RefreshCw } from 'lucide-react';
+import { searchPexelsPhotos, searchPexelsVideos, searchOpenVerseImages, searchOpenVerseAudio, OpenVerseImage, OpenVerseAudio, PexelsPhoto, PexelsVideo } from '../../lib/api';
 
-interface PexelsPhoto {
-  id: number;
-  width: number;
-  height: number;
-  url: string;
-  photographer: string;
-  src: { medium: string; original: string; large: string };
-  alt: string;
-}
-
-interface PexelsVideo {
-  id: number;
-  width: number;
-  height: number;
-  url: string;
-  duration: number;
-  user: { name: string };
-  image: string;
-  video_files: Array<{ link: string; quality: string; file_type: string }>;
-}
-
-type TabType = 'local' | 'pexels' | 'audio' | 'record';
+type TabType = 'local' | 'images' | 'videos' | 'audio' | 'record';
 
 export default function MediaPanel() {
   const { mediaLibrary, addMediaItem, addClip, project, currentTime } = useEditorStore();
   const [tab, setTab] = useState<TabType>('local');
   const [search, setSearch] = useState('');
   const [isSearching, setIsSearching] = useState(false);
-  const [pexelsResults, setPexelsResults] = useState<(PexelsPhoto | PexelsVideo)[]>([]);
-  const [pexelsType, setPexelsType] = useState<'photos' | 'videos'>('photos');
+  const [results, setResults] = useState<(OpenVerseImage | OpenVerseAudio | PexelsPhoto | PexelsVideo)[]>([]);
   const [searchError, setSearchError] = useState('');
   const [isRecording, setIsRecording] = useState(false);
   const [recordingTime, setRecordingTime] = useState(0);
@@ -41,6 +19,7 @@ export default function MediaPanel() {
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordingChunksRef = useRef<Blob[]>([]);
   const recordingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const [recordingError, setRecordingError] = useState<string | null>(null);
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
@@ -96,20 +75,34 @@ export default function MediaPanel() {
     });
   };
 
-  const searchPexels = async () => {
+  const performSearch = async () => {
     if (!search.trim()) return;
     setIsSearching(true);
     setSearchError('');
-    setPexelsResults([]);
+    setResults([]);
     try {
-      const data = pexelsType === 'videos'
-        ? await searchPexelsVideos(search) as { videos?: PexelsVideo[] }
-        : await searchPexelsPhotos(search) as { photos?: PexelsPhoto[] };
-      const results = pexelsType === 'videos'
-        ? (data as { videos?: PexelsVideo[] }).videos || []
-        : (data as { photos?: PexelsPhoto[] }).photos || [];
-      setPexelsResults(results);
-      if (results.length === 0) setSearchError('لم يتم العثور على نتائج');
+      if (tab === 'images') {
+        // Try Pexels first, falls back to OpenVerse on server if no key
+        const data = await searchPexelsPhotos(search);
+        if (data.photos && data.photos.length > 0) {
+          setResults(data.photos);
+        } else {
+          // Fallback to direct OpenVerse call
+          const ovData = await searchOpenVerseImages(search);
+          setResults(ovData.results || []);
+        }
+      } else if (tab === 'videos') {
+        const data = await searchPexelsVideos(search);
+        if (data.videos && data.videos.length > 0) {
+          setResults(data.videos);
+        } else {
+          setSearchError(data.message || 'لا توجد نتائج فيديو. حاول رفع ملف فيديو محلياً.');
+        }
+      } else if (tab === 'audio') {
+        const data = await searchOpenVerseAudio(search);
+        setResults(data.results || []);
+        if ((data.results || []).length === 0) setSearchError('لم يتم العثور على نتائج صوتية');
+      }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       setSearchError(msg);
@@ -118,32 +111,40 @@ export default function MediaPanel() {
     }
   };
 
-  const addPexelsToTimeline = (item: PexelsPhoto | PexelsVideo) => {
-    if (pexelsType === 'videos') {
+  const addResultToTimeline = (item: OpenVerseImage | OpenVerseAudio | PexelsPhoto | PexelsVideo) => {
+    if (tab === 'images') {
+      if ('src' in item) {
+        // Pexels photo
+        const photo = item as PexelsPhoto;
+        addToTimeline({ id: String(photo.id), name: photo.alt || `صورة #${photo.id}`, type: 'image', duration: 5, url: photo.src.large, thumbnail: photo.src.medium });
+      } else {
+        // OpenVerse image
+        const img = item as OpenVerseImage;
+        addToTimeline({ id: img.id, name: img.title || `صورة`, type: 'image', duration: 5, url: img.url, thumbnail: img.thumbnail });
+      }
+    } else if (tab === 'videos') {
       const vid = item as PexelsVideo;
-      const file = vid.video_files.find(f => f.quality === 'sd') || vid.video_files[0];
-      addToTimeline({
-        id: String(vid.id),
-        name: `فيديو Pexels #${vid.id}`,
-        type: 'video',
-        duration: vid.duration,
-        url: file?.link,
-        thumbnail: vid.image,
-      });
-    } else {
-      const photo = item as PexelsPhoto;
-      addToTimeline({
-        id: String(photo.id),
-        name: photo.alt || `صورة Pexels #${photo.id}`,
-        type: 'image',
-        duration: 5,
-        url: photo.src.large,
-        thumbnail: photo.src.medium,
-      });
+      const file = vid.video_files?.find(f => f.quality === 'sd') || vid.video_files?.[0];
+      addToTimeline({ id: String(vid.id), name: `فيديو #${vid.id}`, type: 'video', duration: vid.duration, url: file?.link, thumbnail: vid.image });
+    } else if (tab === 'audio') {
+      const audio = item as OpenVerseAudio;
+      addToTimeline({ id: audio.id, name: audio.title || 'مقطع صوتي', type: 'audio', duration: audio.duration || 30, url: audio.audio_url });
     }
   };
 
-  const [recordingError, setRecordingError] = useState<string | null>(null);
+  const getResultThumbnail = (item: OpenVerseImage | OpenVerseAudio | PexelsPhoto | PexelsVideo): string => {
+    if ('src' in item) return (item as PexelsPhoto).src.medium;
+    if ('image' in item) return (item as PexelsVideo).image;
+    if ('thumbnail' in item && (item as OpenVerseImage | OpenVerseAudio).thumbnail) return (item as OpenVerseImage | OpenVerseAudio).thumbnail;
+    return '';
+  };
+
+  const getResultLabel = (item: OpenVerseImage | OpenVerseAudio | PexelsPhoto | PexelsVideo): string => {
+    if ('alt' in item) return (item as PexelsPhoto).alt || `صورة`;
+    if ('user' in item) return `فيديو ${(item as PexelsVideo).duration}ث`;
+    if ('title' in item) return (item as OpenVerseImage | OpenVerseAudio).title;
+    return 'عنصر وسائط';
+  };
 
   const startRecording = async () => {
     setRecordingError(null);
@@ -199,10 +200,13 @@ export default function MediaPanel() {
 
   const tabs: { id: TabType; label: string; icon: React.ReactNode }[] = [
     { id: 'local', label: 'محلي', icon: <Upload size={12} /> },
-    { id: 'pexels', label: 'Pexels', icon: <Globe size={12} /> },
+    { id: 'images', label: 'صور', icon: <Image size={12} /> },
+    { id: 'videos', label: 'فيديو', icon: <Video size={12} /> },
     { id: 'audio', label: 'صوت', icon: <Music size={12} /> },
     { id: 'record', label: 'تسجيل', icon: <Mic size={12} /> },
   ];
+
+  const isSearchTab = tab === 'images' || tab === 'videos' || tab === 'audio';
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
@@ -213,8 +217,8 @@ export default function MediaPanel() {
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && tab === 'pexels' && searchPexels()}
-            placeholder={tab === 'pexels' ? 'ابحث في Pexels...' : 'بحث في الوسائط...'}
+            onKeyDown={(e) => e.key === 'Enter' && isSearchTab && performSearch()}
+            placeholder={isSearchTab ? 'ابحث مجاناً...' : 'بحث في الوسائط...'}
             className="w-full pr-8 pl-3 py-2 text-xs rounded-lg outline-none transition-all"
             style={{
               background: 'hsl(var(--input))',
@@ -226,12 +230,12 @@ export default function MediaPanel() {
       </div>
 
       {/* Tabs */}
-      <div className="flex border-b" style={{ borderColor: 'hsl(var(--border))' }}>
+      <div className="flex border-b overflow-x-auto" style={{ borderColor: 'hsl(var(--border))' }}>
         {tabs.map(t => (
           <button
             key={t.id}
-            onClick={() => setTab(t.id)}
-            className={`flex-1 flex items-center justify-center gap-1 py-2 text-[10px] transition-all ${
+            onClick={() => { setTab(t.id); setResults([]); setSearchError(''); }}
+            className={`flex-1 flex items-center justify-center gap-1 py-2 text-[10px] transition-all shrink-0 ${
               tab === t.id ? 'border-b-2' : 'opacity-60 hover:opacity-80'
             }`}
             style={tab === t.id ? {
@@ -318,65 +322,106 @@ export default function MediaPanel() {
           </div>
         )}
 
-        {/* Pexels Tab */}
-        {tab === 'pexels' && (
+        {/* Search Tabs: Images, Videos, Audio */}
+        {isSearchTab && (
           <div className="space-y-3">
-            <div className="flex gap-1">
-              {(['photos', 'videos'] as const).map(type => (
-                <button
-                  key={type}
-                  onClick={() => { setPexelsType(type); setPexelsResults([]); }}
-                  className="flex-1 py-1 rounded text-[10px] transition-all"
-                  style={pexelsType === type ? {
-                    background: 'hsl(var(--primary))',
-                    color: 'white',
-                  } : {
-                    background: 'hsl(var(--secondary))',
-                    color: 'hsl(var(--muted-foreground))',
-                  }}
-                >
-                  {type === 'photos' ? <><Image size={10} className="inline ml-1" />صور</> : <><Video size={10} className="inline ml-1" />فيديو</>}
-                </button>
-              ))}
-            </div>
             <button
-              onClick={searchPexels}
+              onClick={performSearch}
               disabled={isSearching || !search.trim()}
               className="w-full py-2 rounded-lg text-[11px] font-medium flex items-center justify-center gap-1.5 transition-all disabled:opacity-50"
               style={{ background: 'linear-gradient(135deg, hsl(var(--primary)), hsl(263 75% 50%))', color: 'white' }}
             >
               {isSearching ? <Loader2 size={11} className="animate-spin" /> : <Search size={11} />}
-              {isSearching ? 'جاري البحث...' : 'بحث في Pexels'}
+              {isSearching ? 'جاري البحث...' : `بحث في ${tab === 'images' ? 'الصور' : tab === 'videos' ? 'الفيديو' : 'الصوت'} المجاني`}
             </button>
 
+            {tab === 'images' && (
+              <p className="text-[9px] text-center" style={{ color: 'hsl(var(--muted-foreground))' }}>
+                مدعوم بـ OpenVerse + Pexels • مجاني بالكامل
+              </p>
+            )}
+            {tab === 'audio' && (
+              <p className="text-[9px] text-center" style={{ color: 'hsl(var(--muted-foreground))' }}>
+                مدعوم بـ OpenVerse Audio • مجاني بالكامل
+              </p>
+            )}
+            {tab === 'videos' && (
+              <p className="text-[9px] text-center" style={{ color: 'hsl(var(--muted-foreground))' }}>
+                ارفع فيديوهاتك المحلية أو استخدم رابط مباشر
+              </p>
+            )}
+
             {searchError && (
-              <div className="flex items-center gap-1.5 text-[10px] text-red-400">
-                <AlertCircle size={10} /> {searchError}
+              <div className="flex items-center gap-1.5 p-2.5 rounded-lg text-[10px]" style={{ background: 'rgba(239,68,68,0.1)', color: '#ef4444' }}>
+                <AlertCircle size={12} className="shrink-0" />
+                <span>{searchError}</span>
+                <button onClick={() => { setSearchError(''); performSearch(); }} className="mr-auto" title="إعادة المحاولة">
+                  <RefreshCw size={10} />
+                </button>
               </div>
             )}
 
-            {pexelsResults.length > 0 && (
-              <div className="grid grid-cols-2 gap-2">
-                {pexelsResults.map((item) => {
-                  const isVideo = pexelsType === 'videos';
-                  const vid = item as PexelsVideo;
-                  const photo = item as PexelsPhoto;
-                  const thumb = isVideo ? vid.image : photo.src.medium;
-                  const label = isVideo ? `فيديو ${vid.duration}ث` : (photo.alt || `صورة ${photo.id}`);
+            {results.length > 0 && (
+              <div className={tab === 'audio' ? 'space-y-2' : 'grid grid-cols-2 gap-2'}>
+                {results.map((item, idx) => {
+                  const thumb = getResultThumbnail(item);
+                  const label = getResultLabel(item);
+                  const key = ('id' in item ? item.id : idx).toString();
+
+                  if (tab === 'audio') {
+                    const audio = item as OpenVerseAudio;
+                    return (
+                      <div
+                        key={key}
+                        className="flex items-center justify-between p-2 rounded-lg transition-all hover:bg-white/5"
+                        style={{ background: 'hsl(var(--secondary))' }}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <div className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0" style={{ background: '#059669' + '20' }}>
+                            {thumb ? <img src={thumb} alt={label} className="w-8 h-8 rounded-lg object-cover" /> : <Music size={14} style={{ color: '#059669' }} />}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-[10px] font-medium truncate">{label}</p>
+                            {audio.creator && <p className="text-[9px] truncate" style={{ color: 'hsl(var(--muted-foreground))' }}>{audio.creator}</p>}
+                            {audio.duration && (
+                              <p className="text-[9px]" style={{ color: 'hsl(var(--muted-foreground))' }}>
+                                {Math.floor(audio.duration / 60)}:{Math.floor(audio.duration % 60).toString().padStart(2, '0')}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                        <button
+                          onClick={() => addResultToTimeline(item)}
+                          className="p-1.5 rounded-lg text-white shrink-0 mr-2"
+                          style={{ background: 'hsl(var(--primary))' }}
+                          title="إضافة للخط الزمني"
+                        >
+                          <Plus size={10} />
+                        </button>
+                      </div>
+                    );
+                  }
+
                   return (
                     <div
-                      key={item.id}
+                      key={key}
                       className="group relative rounded-lg overflow-hidden cursor-pointer transition-all hover:scale-[1.02]"
                     >
-                      <div className="aspect-video">
-                        <img src={thumb} alt={label} className="w-full h-full object-cover" />
+                      <div className="aspect-video bg-black/20">
+                        {thumb ? (
+                          <img src={thumb} alt={label} className="w-full h-full object-cover" />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center">
+                            <Image size={20} className="text-[hsl(var(--muted-foreground))]" />
+                          </div>
+                        )}
                       </div>
                       <div className="p-1" style={{ background: 'hsl(var(--secondary))' }}>
                         <p className="text-[9px] truncate">{label}</p>
                       </div>
                       <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-all flex items-center justify-center">
                         <button
-                          onClick={() => addPexelsToTimeline(item)}
+                          onClick={() => addResultToTimeline(item)}
                           className="p-1.5 rounded-lg text-white"
                           style={{ background: 'hsl(var(--primary))' }}
                           title="إضافة للخط الزمني"
@@ -390,68 +435,20 @@ export default function MediaPanel() {
               </div>
             )}
 
-            {pexelsResults.length === 0 && !isSearching && !searchError && (
+            {results.length === 0 && !isSearching && !searchError && (
               <div className="text-center py-4">
                 <Globe size={24} className="mx-auto mb-2 text-[hsl(var(--muted-foreground))]" />
-                <p className="text-[10px] text-[hsl(var(--muted-foreground))]">ابحث عن صور أو فيديو مجاني من Pexels</p>
+                <p className="text-[10px] text-[hsl(var(--muted-foreground))]">
+                  {tab === 'images' && 'ابحث عن صور مجانية مرخصة للاستخدام التجاري'}
+                  {tab === 'videos' && 'ارفع فيديوهاتك المحلية لإضافتها للمشروع'}
+                  {tab === 'audio' && 'ابحث عن مقاطع صوتية مجانية مرخصة'}
+                </p>
               </div>
             )}
           </div>
         )}
 
-        {/* Audio Tab - Free sounds */}
-        {tab === 'audio' && (
-          <div className="space-y-2">
-            <p className="text-[10px] text-[hsl(var(--muted-foreground))] text-center mb-2">مقاطع صوت من مكتبتك المحلية</p>
-            {mediaLibrary.filter(m => m.type === 'audio').length === 0 ? (
-              <div className="text-center py-4">
-                <Music size={24} className="mx-auto mb-2 text-[hsl(var(--muted-foreground))]" />
-                <p className="text-[10px] text-[hsl(var(--muted-foreground))]">لا توجد ملفات صوتية</p>
-                <p className="text-[9px] text-[hsl(var(--muted-foreground))] mt-1">ارفع ملفات صوتية من تبويب "محلي"</p>
-              </div>
-            ) : (
-              mediaLibrary.filter(m => m.type === 'audio').map(item => (
-                <div
-                  key={item.id}
-                  className="flex items-center justify-between p-2 rounded-lg transition-all hover:bg-white/5"
-                  style={{ background: 'hsl(var(--secondary))' }}
-                >
-                  <div className="flex items-center gap-2">
-                    <div className="w-8 h-8 rounded-lg flex items-center justify-center" style={{ background: '#059669' + '20' }}>
-                      <Music size={14} style={{ color: '#059669' }} />
-                    </div>
-                    <div>
-                      <p className="text-[11px] font-medium">{item.name}</p>
-                      {item.duration && (
-                        <p className="text-[9px] text-[hsl(var(--muted-foreground))]">
-                          {Math.floor(item.duration / 60)}:{Math.floor(item.duration % 60).toString().padStart(2, '0')}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                  <button
-                    onClick={() => addToTimeline(item)}
-                    className="p-1.5 rounded-lg transition-all hover:scale-110"
-                    style={{ background: 'hsl(var(--primary))', color: 'white' }}
-                  >
-                    <Plus size={10} />
-                  </button>
-                </div>
-              ))
-            )}
-            <a
-              href="https://freesound.org"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="block text-center text-[10px] underline mt-3"
-              style={{ color: 'hsl(var(--primary))' }}
-            >
-              تصفح Freesound.org للمزيد
-            </a>
-          </div>
-        )}
-
-        {/* Record Tab - Real MediaRecorder */}
+        {/* Record Tab */}
         {tab === 'record' && (
           <div className="flex flex-col items-center gap-4 py-6">
             <div
@@ -509,7 +506,6 @@ export default function MediaPanel() {
               </div>
             )}
 
-            {/* Recorded clips */}
             {mediaLibrary.filter(m => m.name.startsWith('تسجيل')).map(item => (
               <div
                 key={item.id}

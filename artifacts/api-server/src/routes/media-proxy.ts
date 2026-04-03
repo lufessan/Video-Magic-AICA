@@ -3,7 +3,67 @@ import { logger } from '../lib/logger';
 
 const router = Router();
 
-// Pexels API proxy - keeps API key server-side
+// OpenVerse API - completely free, no API key required
+// Used for searching images and audio
+router.get('/openverse/images', async (req, res): Promise<void> => {
+  const { query, page_size = '12', page = '1' } = req.query;
+  if (!query || typeof query !== 'string') {
+    res.status(400).json({ error: 'query required' });
+    return;
+  }
+
+  try {
+    const url = `https://api.openverse.org/v1/images/?q=${encodeURIComponent(query)}&page_size=${page_size}&page=${page}&license_type=commercial,modification`;
+    const resp = await fetch(url, {
+      headers: {
+        'User-Agent': 'VideoEditor/1.0 (contact@example.com)',
+        'Accept': 'application/json',
+      }
+    });
+    if (!resp.ok) {
+      req.log.warn({ status: resp.status }, 'OpenVerse Images API error');
+      res.status(502).json({ error: `OpenVerse API returned ${resp.status}` });
+      return;
+    }
+    const data = await resp.json() as unknown;
+    res.json(data);
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    logger.error({ err }, 'OpenVerse images proxy error');
+    res.status(502).json({ error: msg });
+  }
+});
+
+router.get('/openverse/audio', async (req, res): Promise<void> => {
+  const { query, page_size = '12', page = '1' } = req.query;
+  if (!query || typeof query !== 'string') {
+    res.status(400).json({ error: 'query required' });
+    return;
+  }
+
+  try {
+    const url = `https://api.openverse.org/v1/audio/?q=${encodeURIComponent(query)}&page_size=${page_size}&page=${page}&license_type=commercial,modification`;
+    const resp = await fetch(url, {
+      headers: {
+        'User-Agent': 'VideoEditor/1.0 (contact@example.com)',
+        'Accept': 'application/json',
+      }
+    });
+    if (!resp.ok) {
+      req.log.warn({ status: resp.status }, 'OpenVerse Audio API error');
+      res.status(502).json({ error: `OpenVerse API returned ${resp.status}` });
+      return;
+    }
+    const data = await resp.json() as unknown;
+    res.json(data);
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    logger.error({ err }, 'OpenVerse audio proxy error');
+    res.status(502).json({ error: msg });
+  }
+});
+
+// Pexels API proxy - uses API key if configured, otherwise falls back gracefully
 router.get('/pexels/photos', async (req, res): Promise<void> => {
   const { query, per_page = '12', page = '1' } = req.query;
   if (!query || typeof query !== 'string') {
@@ -13,8 +73,40 @@ router.get('/pexels/photos', async (req, res): Promise<void> => {
 
   const apiKey = process.env.PEXELS_API_KEY;
   if (!apiKey) {
-    req.log.error('PEXELS_API_KEY not configured');
-    res.status(500).json({ error: 'Pexels integration not configured' });
+    // Redirect to OpenVerse when Pexels key is not available
+    try {
+      const url = `https://api.openverse.org/v1/images/?q=${encodeURIComponent(query)}&page_size=${per_page}&page=${page}&license_type=commercial,modification`;
+      const resp = await fetch(url, {
+        headers: {
+          'User-Agent': 'VideoEditor/1.0 (contact@example.com)',
+          'Accept': 'application/json',
+        }
+      });
+      if (!resp.ok) {
+        res.status(502).json({ error: `OpenVerse fallback returned ${resp.status}` });
+        return;
+      }
+      const data = await resp.json() as { results?: Array<{ id: string; title: string; thumbnail: string; url: string; creator: string; width: number; height: number }> };
+      // Transform OpenVerse format to Pexels-like format
+      const photos = (data.results || []).map(item => ({
+        id: item.id,
+        width: item.width || 1920,
+        height: item.height || 1080,
+        url: item.url,
+        photographer: item.creator || 'OpenVerse',
+        src: {
+          medium: item.thumbnail || item.url,
+          large: item.url,
+          original: item.url,
+        },
+        alt: item.title || `صورة`,
+      }));
+      res.json({ photos, total_results: photos.length, page: Number(page), per_page: Number(per_page) });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      logger.error({ err }, 'OpenVerse fallback error');
+      res.status(502).json({ error: msg });
+    }
     return;
   }
 
@@ -44,8 +136,8 @@ router.get('/pexels/videos', async (req, res): Promise<void> => {
 
   const apiKey = process.env.PEXELS_API_KEY;
   if (!apiKey) {
-    req.log.error('PEXELS_API_KEY not configured');
-    res.status(500).json({ error: 'Pexels integration not configured' });
+    // Return empty with helpful message when no Pexels key
+    res.json({ videos: [], total_results: 0, page: Number(page), per_page: Number(per_page), message: 'مفتاح Pexels غير متوفر - يرجى رفع فيديوهات محلية' });
     return;
   }
 
@@ -93,7 +185,7 @@ router.get('/translate', async (req, res): Promise<void> => {
 
 // Freesound search proxy
 router.get('/freesound/search', async (req, res): Promise<void> => {
-  const { query, filter = 'duration:[30 TO 180]' } = req.query;
+  const { query } = req.query;
   if (!query || typeof query !== 'string') {
     res.status(400).json({ error: 'query required' });
     return;
@@ -101,13 +193,37 @@ router.get('/freesound/search', async (req, res): Promise<void> => {
 
   const token = process.env.FREESOUND_TOKEN;
   if (!token) {
-    // Return empty results gracefully if no token configured
-    res.json({ results: [] });
+    // Fallback to OpenVerse audio
+    try {
+      const url = `https://api.openverse.org/v1/audio/?q=${encodeURIComponent(query)}&page_size=12&license_type=commercial,modification`;
+      const resp = await fetch(url, {
+        headers: {
+          'User-Agent': 'VideoEditor/1.0 (contact@example.com)',
+          'Accept': 'application/json',
+        }
+      });
+      if (!resp.ok) {
+        res.json({ results: [] });
+        return;
+      }
+      const data = await resp.json() as { results?: Array<{ id: string; title: string; audio_url: string; thumbnail: string; duration: number; creator: string }> };
+      const results = (data.results || []).map(item => ({
+        id: item.id,
+        name: item.title,
+        duration: item.duration || 30,
+        previews: { 'preview-hq-mp3': item.audio_url },
+        creator: item.creator,
+      }));
+      res.json({ results, count: results.length });
+    } catch {
+      res.json({ results: [] });
+    }
     return;
   }
 
   try {
-    const url = `https://freesound.org/apiv2/search/text/?query=${encodeURIComponent(query)}&filter=${encodeURIComponent(String(filter))}&fields=id,name,previews,duration&token=${token}`;
+    const filter = 'duration:[30 TO 180]';
+    const url = `https://freesound.org/apiv2/search/text/?query=${encodeURIComponent(query)}&filter=${encodeURIComponent(filter)}&fields=id,name,previews,duration&token=${token}`;
     const resp = await fetch(url);
     if (!resp.ok) {
       req.log.warn({ status: resp.status }, 'Freesound API error');
@@ -123,9 +239,9 @@ router.get('/freesound/search', async (req, res): Promise<void> => {
   }
 });
 
-// Pixabay Sound Effects search (requires PIXABAY_API_KEY)
+// Pixabay Sound Effects search
 router.get('/pixabay/sounds', async (req, res): Promise<void> => {
-  const { q, page = '1', per_page = '20' } = req.query;
+  const { q } = req.query;
   if (!q || typeof q !== 'string') {
     res.status(400).json({ error: 'q required' });
     return;
@@ -133,13 +249,12 @@ router.get('/pixabay/sounds', async (req, res): Promise<void> => {
 
   const apiKey = process.env.PIXABAY_API_KEY || '';
   if (!apiKey) {
-    // Return empty results with a clear message instead of making unauthorized requests
-    res.json({ hits: [], total: 0, totalHits: 0, message: 'PIXABAY_API_KEY not configured' });
+    res.json({ hits: [], total: 0, totalHits: 0 });
     return;
   }
 
   try {
-    const url = `https://pixabay.com/api/sounds/?key=${apiKey}&q=${encodeURIComponent(q)}&page=${page}&per_page=${per_page}`;
+    const url = `https://pixabay.com/api/sounds/?key=${apiKey}&q=${encodeURIComponent(q)}&page=1&per_page=20`;
     const resp = await fetch(url, {
       headers: { Accept: 'application/json' },
     });

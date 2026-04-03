@@ -26,88 +26,6 @@ interface MenuItemDef {
   disabled?: boolean;
 }
 
-function saveProject() {
-  const state = useEditorStore.getState();
-  const json = JSON.stringify({ project: state.project, theme: state.theme }, null, 2);
-  const blob = new Blob([json], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `${state.project.name || 'مشروع'}.json`;
-  a.click();
-  URL.revokeObjectURL(url);
-}
-
-function exportProjectInfo() {
-  const state = useEditorStore.getState();
-  const lines = [
-    `اسم المشروع: ${state.project.name}`,
-    `المدة: ${state.project.duration} ثانية`,
-    `الدقة: ${state.project.width}×${state.project.height}`,
-    `الطبقات: ${state.project.tracks.length}`,
-    '',
-    ...state.project.tracks.map(t =>
-      `طبقة "${t.name}" (${t.type}): ${t.clips.length} مقطع\n` +
-      t.clips.map(c => `  - ${c.name}: ${c.startTime.toFixed(1)}s → ${(c.startTime + c.duration).toFixed(1)}s`).join('\n')
-    ),
-  ];
-  const text = lines.join('\n');
-  const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `${state.project.name || 'مشروع'}-تقرير.txt`;
-  a.click();
-  URL.revokeObjectURL(url);
-}
-
-function loadProject() {
-  const input = document.createElement('input');
-  input.type = 'file';
-  input.accept = '.json';
-  input.onchange = (e) => {
-    const file = (e.target as HTMLInputElement).files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      try {
-        const data = JSON.parse(ev.target?.result as string);
-        if (data.project) {
-          useEditorStore.setState({ project: data.project });
-          if (data.theme) useEditorStore.setState({ theme: data.theme });
-        }
-      } catch {
-        alert('ملف غير صالح');
-      }
-    };
-    reader.readAsText(file);
-  };
-  input.click();
-}
-
-function createNewProject() {
-  if (!window.confirm('هل تريد إنشاء مشروع جديد؟ ستفقد التغييرات غير المحفوظة.')) return;
-  useEditorStore.setState({
-    project: {
-      id: `project-${Date.now()}`,
-      name: 'مشروع جديد',
-      duration: 60,
-      fps: 30,
-      width: 1920,
-      height: 1080,
-      tracks: [
-        { id: `track-video-${Date.now()}`, type: 'video', name: 'فيديو 1', clips: [], muted: false, locked: false, height: 60 },
-        { id: `track-audio-${Date.now()}`, type: 'audio', name: 'صوت 1', clips: [], muted: false, locked: false, height: 50 },
-      ],
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    },
-    currentTime: 0,
-    selectedClipId: null,
-    isPlaying: false,
-  });
-}
-
 export default function TopMenuBar() {
   const { theme, setTheme, project, updateProjectName, showGrid, toggleGrid, snapToGrid, toggleSnap, isMuted, setMuted } = useEditorStore();
   const [activeMenu, setActiveMenu] = useState<MenuType>(null);
@@ -116,6 +34,8 @@ export default function TopMenuBar() {
   const [notification, setNotification] = useState('');
   const [showExportModal, setShowExportModal] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const loadFileInputRef = useRef<HTMLInputElement>(null);
+  const mediaFileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setProjectName(project.name);
@@ -136,6 +56,7 @@ export default function TopMenuBar() {
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey) {
         if (e.key === 's') { e.preventDefault(); handleSave(); }
+        if (e.key === 'o') { e.preventDefault(); handleLoadProject(); }
         if (e.key === 'z') { e.preventDefault(); useEditorStore.getState().undo(); }
         if (e.key === 'y') { e.preventDefault(); useEditorStore.getState().redo(); }
         if (e.key === '=') { e.preventDefault(); useEditorStore.getState().setZoom(useEditorStore.getState().zoom * 1.2); }
@@ -164,7 +85,15 @@ export default function TopMenuBar() {
   };
 
   const handleSave = () => {
-    saveProject();
+    const state = useEditorStore.getState();
+    const json = JSON.stringify({ project: state.project, theme: state.theme }, null, 2);
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${state.project.name || 'مشروع'}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
     showNotification('تم حفظ المشروع بنجاح ✓');
   };
 
@@ -173,19 +102,122 @@ export default function TopMenuBar() {
     setActiveMenu(null);
   };
 
+  const handleExportInfo = () => {
+    const state = useEditorStore.getState();
+    const lines = [
+      `اسم المشروع: ${state.project.name}`,
+      `المدة: ${state.project.duration} ثانية`,
+      `الدقة: ${state.project.width}×${state.project.height}`,
+      `الطبقات: ${state.project.tracks.length}`,
+      '',
+      ...state.project.tracks.map(t =>
+        `طبقة "${t.name}" (${t.type}): ${t.clips.length} مقطع\n` +
+        t.clips.map(c => `  - ${c.name}: ${c.startTime.toFixed(1)}s → ${(c.startTime + c.duration).toFixed(1)}s`).join('\n')
+      ),
+    ];
+    const text = lines.join('\n');
+    const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${state.project.name || 'مشروع'}-تقرير.txt`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleLoadProject = () => {
+    setActiveMenu(null);
+    setTimeout(() => {
+      loadFileInputRef.current?.click();
+    }, 50);
+  };
+
+  const handleLoadFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      try {
+        const data = JSON.parse(ev.target?.result as string);
+        if (data.project) {
+          useEditorStore.setState({ project: data.project });
+          if (data.theme) useEditorStore.setState({ theme: data.theme });
+          showNotification('تم تحميل المشروع بنجاح ✓');
+        } else {
+          alert('ملف المشروع غير صالح - لا يحتوي على بيانات مشروع');
+        }
+      } catch {
+        alert('ملف غير صالح - تأكد من أنه ملف JSON صحيح');
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+
+  const handleImportMedia = () => {
+    setActiveMenu(null);
+    setTimeout(() => {
+      mediaFileInputRef.current?.click();
+    }, 50);
+  };
+
+  const handleMediaFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files) return;
+    const { addMediaItem } = useEditorStore.getState();
+    Array.from(files).forEach(file => {
+      const url = URL.createObjectURL(file);
+      const type = file.type.startsWith('video') ? 'video' : file.type.startsWith('audio') ? 'audio' : 'image';
+      addMediaItem({
+        id: Math.random().toString(36).substr(2, 9),
+        type,
+        name: file.name,
+        url,
+        source: 'local',
+        thumbnail: type === 'image' ? url : undefined,
+      });
+    });
+    showNotification(`تم استيراد ${files.length} ملف ✓`);
+    e.target.value = '';
+  };
+
+  const handleNewProject = () => {
+    if (!window.confirm('هل تريد إنشاء مشروع جديد؟ ستفقد التغييرات غير المحفوظة.')) return;
+    useEditorStore.setState({
+      project: {
+        id: `project-${Date.now()}`,
+        name: 'مشروع جديد',
+        duration: 60,
+        fps: 30,
+        width: 1920,
+        height: 1080,
+        tracks: [
+          { id: `track-video-${Date.now()}`, type: 'video', name: 'فيديو 1', clips: [], muted: false, locked: false, height: 60 },
+          { id: `track-audio-${Date.now()}`, type: 'audio', name: 'صوت 1', clips: [], muted: false, locked: false, height: 50 },
+        ],
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+      currentTime: 0,
+      selectedClipId: null,
+      isPlaying: false,
+    });
+    showNotification('تم إنشاء مشروع جديد ✓');
+  };
+
   const menus: { id: MenuType; label: string; icon: React.ReactNode; items: MenuItemDef[] }[] = [
     {
       id: 'file',
       label: 'ملف',
       icon: <Film size={14} />,
       items: [
-        { label: 'مشروع جديد', shortcut: 'Ctrl+N', icon: <Plus size={12} />, action: createNewProject },
-        { label: 'فتح مشروع', shortcut: 'Ctrl+O', icon: <FolderOpen size={12} />, action: loadProject },
+        { label: 'مشروع جديد', shortcut: 'Ctrl+N', icon: <Plus size={12} />, action: handleNewProject },
+        { label: 'فتح مشروع', shortcut: 'Ctrl+O', icon: <FolderOpen size={12} />, action: handleLoadProject },
         { divider: true, label: '' },
         { label: 'حفظ المشروع', shortcut: 'Ctrl+S', icon: <Save size={12} />, action: handleSave },
-        { label: 'تصدير تقرير', action: exportProjectInfo },
+        { label: 'تصدير تقرير', icon: <FileVideo size={12} />, action: handleExportInfo },
         { divider: true, label: '' },
-        { label: 'استيراد وسائط', action: () => useEditorStore.getState().setActivePanel('media') },
+        { label: 'استيراد وسائط', icon: <FolderOpen size={12} />, action: handleImportMedia },
       ]
     },
     {
@@ -219,7 +251,7 @@ export default function TopMenuBar() {
           }
         }},
         { divider: true, label: '' },
-        { label: 'حذف المقطع المحدد', shortcut: 'Delete', action: () => {
+        { label: 'حذف المقطع المحدد', shortcut: 'Delete', icon: <Scissors size={12} />, action: () => {
           const { selectedClipId, removeClip } = useEditorStore.getState();
           if (selectedClipId) removeClip(selectedClipId);
         }},
@@ -275,10 +307,10 @@ export default function TopMenuBar() {
         { label: isMuted ? 'تفعيل الصوت' : 'كتم الصوت', icon: isMuted ? <Volume2 size={12} /> : <VolumeX size={12} />, action: () => setMuted(!isMuted) },
         { divider: true, label: '' },
         { label: 'مكتبة الموسيقى المجانية', action: () => useEditorStore.getState().setActivePanel('music') },
-        { label: 'إضافة صوت', action: () => useEditorStore.getState().setActivePanel('media') },
+        { label: 'إضافة صوت', action: handleImportMedia },
         { divider: true, label: '' },
         { label: 'تحويل نص لصوت (TTS)', action: () => useEditorStore.getState().setActivePanel('ai') },
-        { label: 'توليد موسيقى بالذكاء الاصطناعي', action: () => useEditorStore.getState().setActivePanel('ai') },
+        { label: 'البحث عن موسيقى', action: () => useEditorStore.getState().setActivePanel('ai') },
         { label: 'التعرف على الكلام', action: () => useEditorStore.getState().setActivePanel('ai') },
       ]
     },
@@ -301,7 +333,7 @@ export default function TopMenuBar() {
       icon: <Download size={14} />,
       items: [
         { label: 'حفظ المشروع (.json)', icon: <Save size={12} />, action: handleSave },
-        { label: 'فتح مشروع محفوظ', icon: <FolderOpen size={12} />, action: loadProject },
+        { label: 'فتح مشروع محفوظ', icon: <FolderOpen size={12} />, action: handleLoadProject },
         { divider: true, label: '' },
         { label: 'تصدير تقرير المشروع', icon: <FileVideo size={12} />, action: handleExport },
         { divider: true, label: '' },
@@ -318,12 +350,29 @@ export default function TopMenuBar() {
 
   const handleItemClick = (item: MenuItemDef) => {
     if (item.disabled) return;
-    item.action?.();
     setActiveMenu(null);
+    item.action?.();
   };
 
   return (
     <>
+    {/* Hidden file inputs - persistent refs for reliable browser dialog opening */}
+    <input
+      ref={loadFileInputRef}
+      type="file"
+      accept=".json"
+      className="hidden"
+      onChange={handleLoadFileChange}
+    />
+    <input
+      ref={mediaFileInputRef}
+      type="file"
+      accept="video/*,audio/*,image/*"
+      multiple
+      className="hidden"
+      onChange={handleMediaFileChange}
+    />
+
     <div
       ref={menuRef}
       className="flex items-center h-11 px-3 gap-1 border-b select-none relative"
