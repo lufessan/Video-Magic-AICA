@@ -41,9 +41,13 @@ See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and pa
 - **3D Glassmorphism UI** with animated neon effects
 - **Interactive Timeline**: Multi-track editing with clips (video, audio, text, effects, image)
 - **RTL Interface**: Full Arabic right-to-left layout using Cairo font
-- **AI Panel**: Background removal, TTS, translation, music search, clip analysis (GPT), image generation (gpt-image-1), caption generation (GPT)
+- **AI Panel**: Background removal, TTS (Web Speech API, native browser), translation, music search, clip analysis (GPT-4o-mini), image generation (Pollinations AI free), caption generation (GPT, duration-aware)
 - **Media Library**: Local upload + Pexels API integration (free)
-- **Music Panel**: Freesound API integration (free)
+- **Music Panel**: OpenVerse API (CC-licensed music from Jamendo and Freesound) — real playable tracks
+- **Effects Panel**: 1000+ effects from `effectsDatabase.ts` (built-in)
+- **Transitions Panel**: 1000+ transitions from `transitionsDatabase.ts` (built-in)
+- **Filters Panel**: 1000+ filters from `filtersDatabase.ts` (built-in)
+- **Text Panel**: 1000+ templates from `textTemplatesDatabase.ts` with search + category filter
 - **Panels**: Media, Text, Filters, Effects, Transitions, Music, Stickers, Templates, AI
 - **Playback**: Scrubber, play/pause, volume, zoom controls
 - **Properties Panel**: Clip-level controls (timing, transform, opacity, volume, speed)

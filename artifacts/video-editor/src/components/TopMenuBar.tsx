@@ -55,8 +55,6 @@ export default function TopMenuBar() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey) {
-        if (e.key === 's') { e.preventDefault(); handleSave(); }
-        if (e.key === 'o') { e.preventDefault(); handleLoadProject(); }
         if (e.key === 'z') { e.preventDefault(); useEditorStore.getState().undo(); }
         if (e.key === 'y') { e.preventDefault(); useEditorStore.getState().redo(); }
         if (e.key === '=') { e.preventDefault(); useEditorStore.getState().setZoom(useEditorStore.getState().zoom * 1.2); }
@@ -212,10 +210,6 @@ export default function TopMenuBar() {
       icon: <Film size={14} />,
       items: [
         { label: 'مشروع جديد', shortcut: 'Ctrl+N', icon: <Plus size={12} />, action: handleNewProject },
-        { label: 'فتح مشروع', shortcut: 'Ctrl+O', icon: <FolderOpen size={12} />, action: handleLoadProject },
-        { divider: true, label: '' },
-        { label: 'حفظ المشروع', shortcut: 'Ctrl+S', icon: <Save size={12} />, action: handleSave },
-        { label: 'تصدير تقرير', icon: <FileVideo size={12} />, action: handleExportInfo },
         { divider: true, label: '' },
         { label: 'استيراد وسائط', icon: <FolderOpen size={12} />, action: handleImportMedia },
       ]
@@ -332,10 +326,7 @@ export default function TopMenuBar() {
       label: 'تصدير',
       icon: <Download size={14} />,
       items: [
-        { label: 'حفظ المشروع (.json)', icon: <Save size={12} />, action: handleSave },
-        { label: 'فتح مشروع محفوظ', icon: <FolderOpen size={12} />, action: handleLoadProject },
-        { divider: true, label: '' },
-        { label: 'تصدير تقرير المشروع', icon: <FileVideo size={12} />, action: handleExport },
+        { label: 'تصدير الفيديو', icon: <FileVideo size={12} />, action: handleExport },
         { divider: true, label: '' },
         { label: 'مشاركة (نسخ رابط)', icon: <Share2 size={12} />, action: () => {
           navigator.clipboard.writeText(window.location.href).then(() => showNotification('تم نسخ الرابط ✓'));
@@ -515,15 +506,6 @@ export default function TopMenuBar() {
 
       {/* Save + Export */}
       <div className="flex items-center gap-1 ml-1">
-        <button
-          onClick={handleSave}
-          className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg transition-all hover:brightness-110"
-          style={{ background: 'hsl(var(--secondary))', color: 'hsl(var(--secondary-foreground))' }}
-          title="Ctrl+S — حفظ المشروع كملف JSON"
-        >
-          <Save size={12} />
-          <span>حفظ</span>
-        </button>
         <button
           onClick={handleExport}
           className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg transition-all hover:scale-[1.03]"

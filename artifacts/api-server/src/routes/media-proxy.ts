@@ -42,7 +42,7 @@ router.get('/openverse/audio', async (req, res): Promise<void> => {
   }
 
   try {
-    const url = `https://api.openverse.org/v1/audio/?q=${encodeURIComponent(query)}&page_size=${page_size}&page=${page}&license_type=commercial,modification`;
+    const url = `https://api.openverse.org/v1/audio/?q=${encodeURIComponent(query)}&page_size=${page_size}&page=${page}`;
     const resp = await fetch(url, {
       headers: {
         'User-Agent': 'VideoEditor/1.0 (contact@example.com)',
@@ -54,8 +54,18 @@ router.get('/openverse/audio', async (req, res): Promise<void> => {
       res.status(502).json({ error: `OpenVerse API returned ${resp.status}` });
       return;
     }
-    const data = await resp.json() as unknown;
-    res.json(data);
+    const data = await resp.json() as { results?: Array<{ id: string; title?: string; audio_url?: string; url?: string; thumbnail?: string; duration?: number; creator?: string; license?: string }> };
+    // Normalize field names
+    const results = (data.results || []).map(item => ({
+      id: item.id,
+      title: item.title || 'بدون عنوان',
+      audio_url: item.audio_url || item.url || '',
+      thumbnail: item.thumbnail || '',
+      duration: item.duration || 0,
+      creator: item.creator || 'غير معروف',
+      license: item.license || 'cc',
+    }));
+    res.json({ results, count: results.length });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
     logger.error({ err }, 'OpenVerse audio proxy error');
@@ -268,6 +278,77 @@ router.get('/pixabay/sounds', async (req, res): Promise<void> => {
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
     logger.error({ err }, 'Pixabay sounds proxy error');
+    res.status(502).json({ error: msg });
+  }
+});
+
+// Music search via OpenVerse (CC-licensed audio)
+router.get('/jamendo/tracks', async (req, res): Promise<void> => {
+  const { query = 'music', genre, limit = '20' } = req.query;
+
+  const genreQueryMap: Record<string, string> = {
+    ambient: 'ambient music', electronic: 'electronic music', hiphop: 'hip hop beat',
+    jazz: 'jazz music', classical: 'classical music piano', rock: 'rock music',
+    pop: 'pop music', lounge: 'lounge music', acoustic: 'acoustic guitar',
+    cinematic: 'cinematic music film score', world: 'world music',
+  };
+
+  const effectiveQuery = genre && typeof genre === 'string' && genreQueryMap[genre]
+    ? genreQueryMap[genre]
+    : (query && typeof query === 'string' && query.trim() ? query : 'ambient music');
+
+  try {
+    const params = new URLSearchParams({
+      q: effectiveQuery as string,
+      format: 'json',
+      page_size: String(Math.min(Number(limit) || 20, 40)),
+      page: '1',
+      source: 'freesound,jamendo',
+    });
+
+    const url = `https://api.openverse.org/v1/audio/?${params.toString()}`;
+    const resp = await fetch(url, {
+      headers: { 'Accept': 'application/json', 'User-Agent': 'VideoEditor/1.0' },
+    });
+
+    if (!resp.ok) {
+      res.status(502).json({ error: `OpenVerse API returned ${resp.status}` });
+      return;
+    }
+
+    const data = await resp.json() as {
+      results?: Array<{
+        id: string;
+        title: string;
+        audio_url?: string;
+        url?: string;
+        creator?: string;
+        creator_url?: string;
+        thumbnail?: string;
+        duration?: number;
+        tags?: Array<{ name: string }>;
+        source?: string;
+      }>;
+      count?: number;
+    };
+
+    const tracks = (data.results || [])
+      .filter(t => t.audio_url || t.url)
+      .map(t => ({
+        id: t.id,
+        name: t.title || 'بدون عنوان',
+        artist: t.creator || 'فنان مجهول',
+        album: t.source || 'OpenVerse',
+        duration: t.duration ? (t.duration > 10000 ? Math.round(t.duration / 1000) : t.duration) : 120,
+        audio_url: t.audio_url || t.url || '',
+        thumbnail: t.thumbnail || '',
+        genre: genre && typeof genre === 'string' ? genre : 'موسيقى',
+      }));
+
+    res.json({ tracks, count: tracks.length });
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    logger.error({ err }, 'Music search proxy error');
     res.status(502).json({ error: msg });
   }
 });

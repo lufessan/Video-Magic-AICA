@@ -1,6 +1,8 @@
 import { useState, useMemo } from 'react';
 import { useEditorStore } from '../../store/editorStore';
-import { EFFECTS, TRANSITIONS, FILTERS, EFFECT_CATEGORIES, TRANSITION_CATEGORIES, FILTER_CATEGORIES, EffectItem, TransitionItem, FilterItem } from '../../data/effectsData';
+import { EFFECTS_DB, EFFECT_CATEGORIES_LIST, EffectItem } from '../../data/effectsDatabase';
+import { TRANSITIONS_DB, TRANSITION_CATEGORIES_LIST, TransitionItem } from '../../data/transitionsDatabase';
+import { FILTERS_DB, FILTER_CATEGORIES_LIST, FilterItem } from '../../data/filtersDatabase';
 import { Search, Sparkles, ArrowRight, Sliders, Flame } from 'lucide-react';
 
 type TabType = 'effects' | 'transitions' | 'filters';
@@ -73,24 +75,24 @@ export default function EffectsPanel() {
   const [appliedId, setAppliedId] = useState<string | null>(null);
 
   const filteredEffects = useMemo(() => {
-    let list = EFFECTS;
+    let list = EFFECTS_DB;
     if (effectCat !== 'الكل') list = list.filter(e => e.category === effectCat);
     if (search) list = list.filter(e => e.name.includes(search) || e.description.includes(search) || e.category.includes(search));
-    return list;
+    return list.slice(0, 200);
   }, [effectCat, search]);
 
   const filteredTransitions = useMemo(() => {
-    let list = TRANSITIONS;
+    let list = TRANSITIONS_DB;
     if (transitionCat !== 'الكل') list = list.filter(t => t.category === transitionCat);
     if (search) list = list.filter(t => t.name.includes(search) || t.description.includes(search));
-    return list;
+    return list.slice(0, 200);
   }, [transitionCat, search]);
 
   const filteredFilters = useMemo(() => {
-    let list = FILTERS;
+    let list = FILTERS_DB;
     if (filterCat !== 'الكل') list = list.filter(f => f.category === filterCat);
     if (search) list = list.filter(f => f.name.includes(search) || f.description.includes(search));
-    return list;
+    return list.slice(0, 200);
   }, [filterCat, search]);
 
   const applyEffect = (effect: EffectItem) => {
@@ -126,14 +128,18 @@ export default function EffectsPanel() {
     }
   };
 
-  const cats = activeTab === 'effects' ? EFFECT_CATEGORIES : activeTab === 'transitions' ? TRANSITION_CATEGORIES : FILTER_CATEGORIES;
+  const cats = activeTab === 'effects'
+    ? ['الكل', ...EFFECT_CATEGORIES_LIST]
+    : activeTab === 'transitions'
+    ? ['الكل', ...TRANSITION_CATEGORIES_LIST]
+    : ['الكل', ...FILTER_CATEGORIES_LIST];
   const activeCat = activeTab === 'effects' ? effectCat : activeTab === 'transitions' ? transitionCat : filterCat;
   const setActiveCat = activeTab === 'effects' ? setEffectCat : activeTab === 'transitions' ? setTransitionCat : setFilterCat;
 
   const tabs = [
-    { id: 'effects' as TabType, label: 'تأثيرات', icon: <Sparkles size={11} />, count: EFFECTS.length },
-    { id: 'transitions' as TabType, label: 'انتقالات', icon: <ArrowRight size={11} />, count: TRANSITIONS.length },
-    { id: 'filters' as TabType, label: 'فلاتر', icon: <Sliders size={11} />, count: FILTERS.length },
+    { id: 'effects' as TabType, label: 'تأثيرات', icon: <Sparkles size={11} />, count: EFFECTS_DB.length },
+    { id: 'transitions' as TabType, label: 'انتقالات', icon: <ArrowRight size={11} />, count: TRANSITIONS_DB.length },
+    { id: 'filters' as TabType, label: 'فلاتر', icon: <Sliders size={11} />, count: FILTERS_DB.length },
   ];
 
   const items =
@@ -263,7 +269,7 @@ export default function EffectsPanel() {
       {/* Footer */}
       <div className="p-1.5 border-t text-center shrink-0" style={{ borderColor: 'hsl(var(--border))' }}>
         <span className="text-[9px] text-[hsl(var(--muted-foreground))]">
-          {items.length} نتيجة · إجمالي {EFFECTS.length + TRANSITIONS.length + FILTERS.length}+ تأثير
+          {items.length} نتيجة · إجمالي {EFFECTS_DB.length + TRANSITIONS_DB.length + FILTERS_DB.length}+ تأثير
         </span>
       </div>
     </div>

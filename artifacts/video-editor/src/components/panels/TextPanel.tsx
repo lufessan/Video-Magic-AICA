@@ -1,17 +1,9 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import { useEditorStore } from '../../store/editorStore';
-import { Plus, Type, AlignRight, AlignCenter, AlignLeft, Bold, Italic, Underline } from 'lucide-react';
+import { Plus, Type, AlignRight, AlignCenter, AlignLeft, Bold, Italic, Underline, Search, Flame } from 'lucide-react';
+import { TEXT_TEMPLATES_DB, TEXT_TEMPLATE_CATEGORIES, TextTemplate } from '../../data/textTemplatesDatabase';
 
-const TEXT_TEMPLATES = [
-  { id: 't1', name: 'عنوان رئيسي', style: { fontSize: '48px', fontWeight: '900', color: '#fff', textShadow: '0 0 20px rgba(0,212,255,0.8)' }, animation: 'fade' },
-  { id: 't2', name: 'نص عادي', style: { fontSize: '24px', fontWeight: '400', color: '#fff' }, animation: 'none' },
-  { id: 't3', name: 'عنوان نيون', style: { fontSize: '36px', fontWeight: '800', color: 'var(--neon-blue)' }, animation: 'neon-pulse' },
-  { id: 't4', name: 'ترجمة', style: { fontSize: '20px', fontWeight: '500', color: '#fff', background: 'rgba(0,0,0,0.6)', padding: '4px 12px', borderRadius: '4px' }, animation: 'slide-bottom' },
-  { id: 't5', name: 'كابشن ديناميكي', style: { fontSize: '28px', fontWeight: '700', background: 'linear-gradient(135deg,#7c3aed,#00d4ff)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }, animation: 'slide-right' },
-  { id: 't6', name: 'طابع مائي', style: { fontSize: '16px', fontWeight: '400', color: 'rgba(255,255,255,0.4)', fontStyle: 'italic' }, animation: 'none' },
-];
-
-const FONTS = ['Cairo', 'Arial', 'Tajawal', 'Scheherazade', 'Amiri'];
+const FONTS = ['Cairo', 'Arial', 'Tajawal', 'Scheherazade', 'Amiri', 'Noto Sans Arabic'];
 const FONT_SIZES = [12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 64, 72];
 
 export default function TextPanel() {
@@ -24,19 +16,30 @@ export default function TextPanel() {
   const [italic, setItalic] = useState(false);
   const [underline, setUnderline] = useState(false);
   const [align, setAlign] = useState<'right' | 'center' | 'left'>('right');
+  const [templateSearch, setTemplateSearch] = useState('');
+  const [templateCat, setTemplateCat] = useState('الكل');
 
-  const addTextClip = (templateStyle?: object, templateText?: string) => {
+  const filteredTemplates = useMemo(() => {
+    let list = TEXT_TEMPLATES_DB;
+    if (templateCat !== 'الكل') list = list.filter(t => t.category === templateCat);
+    if (templateSearch.trim()) list = list.filter(t =>
+      t.name.includes(templateSearch) || t.text.includes(templateSearch) || t.category.includes(templateSearch)
+    );
+    return list.slice(0, 100);
+  }, [templateCat, templateSearch]);
+
+  const addTextClip = (tmpl?: TextTemplate) => {
     const track = project.tracks.find(t => t.type === 'text') || project.tracks.find(t => t.type === 'video');
     if (!track) return;
     addClip(track.id, {
       type: 'text',
-      name: templateText || text,
+      name: tmpl?.name || text,
       startTime: currentTime,
       duration: 5,
       color: '#d97706',
-      text: templateText || text,
-      fontSize,
-      fontColor,
+      text: tmpl?.text || text,
+      fontSize: tmpl?.fontSize || fontSize,
+      fontColor: tmpl?.fontColor || fontColor,
     });
   };
 
@@ -158,30 +161,93 @@ export default function TextPanel() {
 
         {/* Text Templates */}
         <div className="p-3">
-          <p className="text-[10px] text-[hsl(var(--muted-foreground))] font-medium mb-2">قوالب جاهزة</p>
-          <div className="space-y-2">
-            {TEXT_TEMPLATES.map(t => (
+          <div className="flex items-center justify-between mb-2">
+            <p className="text-[10px] font-medium" style={{ color: 'hsl(var(--muted-foreground))' }}>
+              قوالب جاهزة ({TEXT_TEMPLATES_DB.length}+)
+            </p>
+          </div>
+
+          {/* Template Search */}
+          <div className="relative mb-2">
+            <Search size={10} className="absolute right-2 top-1/2 -translate-y-1/2" style={{ color: 'hsl(var(--muted-foreground))' }} />
+            <input
+              value={templateSearch}
+              onChange={e => setTemplateSearch(e.target.value)}
+              placeholder="ابحث في القوالب..."
+              className="w-full pr-6 pl-2 py-1.5 text-[10px] rounded-lg outline-none"
+              style={{ background: 'hsl(var(--input))', color: 'hsl(var(--foreground))', border: '1px solid hsl(var(--border))' }}
+            />
+          </div>
+
+          {/* Category Filter */}
+          <div className="flex gap-1 overflow-x-auto mb-3 pb-1">
+            {['الكل', ...TEXT_TEMPLATE_CATEGORIES].map(cat => (
+              <button
+                key={cat}
+                onClick={() => setTemplateCat(cat)}
+                className="shrink-0 px-2 py-0.5 rounded-full text-[9px] whitespace-nowrap transition-all"
+                style={{
+                  background: templateCat === cat ? 'hsl(var(--primary))' : 'hsl(var(--secondary))',
+                  color: templateCat === cat ? 'hsl(var(--primary-foreground))' : 'hsl(var(--muted-foreground))',
+                }}
+              >
+                {cat}
+              </button>
+            ))}
+          </div>
+
+          {/* Templates Grid */}
+          <div className="grid grid-cols-2 gap-2">
+            {filteredTemplates.map(t => (
               <div
                 key={t.id}
-                className="group relative rounded-lg p-3 cursor-pointer transition-all hover:scale-[1.01]"
+                className="group relative rounded-lg p-2 cursor-pointer transition-all hover:scale-[1.02]"
                 style={{ background: 'hsl(var(--secondary))', border: '1px solid hsl(var(--border))' }}
               >
+                {t.isTrending && (
+                  <div className="absolute top-1 right-1 text-[7px]"><Flame size={8} style={{ color: '#f43f5e' }} /></div>
+                )}
+                {t.isNew && (
+                  <div className="absolute top-1 left-1 px-1 rounded text-[6px] font-bold" style={{ background: '#22c55e', color: '#fff' }}>جديد</div>
+                )}
+                <div className="h-8 rounded overflow-hidden flex items-center justify-center mb-1.5"
+                  style={{ background: t.background || 'hsl(var(--muted))' }}>
+                  <span style={{
+                    color: t.fontColor,
+                    fontSize: Math.min(t.fontSize * 0.28, 13) + 'px',
+                    fontWeight: t.fontWeight,
+                    fontFamily: t.fontFamily,
+                    textShadow: t.textShadow,
+                    letterSpacing: t.letterSpacing,
+                    padding: t.padding,
+                    borderRadius: t.borderRadius,
+                  }}>
+                    {t.text.slice(0, 20)}
+                  </span>
+                </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] text-[hsl(var(--muted-foreground))]">{t.name}</span>
+                  <span className="text-[9px] truncate" style={{ color: 'hsl(var(--muted-foreground))' }}>{t.name}</span>
                   <button
-                    onClick={() => addTextClip(t.style, t.name)}
-                    className="opacity-0 group-hover:opacity-100 p-1 rounded transition-all"
+                    onClick={() => addTextClip(t)}
+                    className="opacity-0 group-hover:opacity-100 p-1 rounded transition-all flex-shrink-0"
                     style={{ background: 'hsl(var(--primary))', color: 'white' }}
                   >
-                    <Plus size={10} />
+                    <Plus size={9} />
                   </button>
-                </div>
-                <div className="mt-1 rounded overflow-hidden p-2 text-center" style={{ background: 'hsl(var(--muted))' }}>
-                  <span style={{ ...t.style, fontSize: '14px' } as React.CSSProperties}>{t.name}</span>
                 </div>
               </div>
             ))}
           </div>
+
+          {filteredTemplates.length === 0 && (
+            <div className="flex items-center justify-center h-16 text-xs" style={{ color: 'hsl(var(--muted-foreground))' }}>
+              لا توجد قوالب لـ "{templateSearch}"
+            </div>
+          )}
+
+          <p className="text-[9px] text-center mt-2" style={{ color: 'hsl(var(--muted-foreground))' }}>
+            {filteredTemplates.length} قالب من أصل {TEXT_TEMPLATES_DB.length}
+          </p>
         </div>
       </div>
     </div>

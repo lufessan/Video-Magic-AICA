@@ -55,7 +55,7 @@ router.post("/analyze-clip", async (req, res) => {
   }
 });
 
-// Generate image from prompt
+// Generate image from prompt using Pollinations AI (free, no key required)
 router.post("/generate-image", async (req, res) => {
   try {
     const { prompt } = req.body as { prompt?: string };
@@ -64,24 +64,12 @@ router.post("/generate-image", async (req, res) => {
       return;
     }
 
-    const openai = getOpenAI();
+    const seed = Math.floor(Math.random() * 999999);
+    const encodedPrompt = encodeURIComponent(prompt + ', high quality, detailed, professional');
+    const imageUrl = `https://image.pollinations.ai/prompt/${encodedPrompt}?width=1024&height=1024&nologo=true&seed=${seed}&enhance=true`;
 
-    const result = await openai.images.generate({
-      model: "dall-e-3",
-      prompt,
-      size: "1024x1024",
-      n: 1,
-      response_format: "b64_json",
-    });
-
-    const b64 = result.data?.[0]?.b64_json;
-    const url = result.data?.[0]?.url;
-    if (!b64 && !url) {
-      res.status(500).json({ error: "لم يتم توليد الصورة" });
-      return;
-    }
-
-    res.json({ b64_json: b64, url });
+    // Return the URL directly — Pollinations generates the image on demand
+    res.json({ url: imageUrl });
   } catch (err) {
     const msg = err instanceof Error ? err.message : "خطأ غير معروف";
     res.status(500).json({ error: msg });
@@ -91,10 +79,11 @@ router.post("/generate-image", async (req, res) => {
 // Generate smart caption for a video title/description
 router.post("/generate-caption", async (req, res) => {
   try {
-    const { topic, style = "احترافي", lang = "ar" } = req.body as {
+    const { topic, style = "احترافي", lang = "ar", duration } = req.body as {
       topic?: string;
       style?: string;
       lang?: string;
+      duration?: number;
     };
 
     if (!topic?.trim()) {
@@ -111,15 +100,20 @@ router.post("/generate-caption", async (req, res) => {
     };
     const langLabel = langMap[lang] || "العربية";
 
+    const durationHint = duration
+      ? `مدة الفيديو: ${duration} ثانية - اجعل التعليق مناسباً لهذه المدة.`
+      : '';
+
     const completion = await openai.chat.completions.create({
       model: "gpt-4o-mini",
-      max_completion_tokens: 256,
+      max_completion_tokens: 300,
       messages: [{
         role: "user",
-        content: `اكتب تعليقاً إبداعياً قصيراً (جملتان بحد أقصى) لفيديو عن: "${topic}"
+        content: `اكتب تعليقاً إبداعياً قصيراً (جملتان أو ثلاث بحد أقصى) لفيديو عن: "${topic}"
 الأسلوب المطلوب: ${style}
 اللغة: ${langLabel}
-أجب بالتعليق فقط بدون أي شرح إضافي.`,
+${durationHint}
+أجب بالتعليق فقط بدون أي شرح إضافي. يمكن إضافة رمز تعبيري أو اثنين إذا ناسب.`,
       }],
     });
 
@@ -131,31 +125,25 @@ router.post("/generate-caption", async (req, res) => {
   }
 });
 
-// Text-to-Speech using OpenAI TTS API
+// Text-to-Speech using ResponsiveVoice-compatible free Google TTS
 router.post("/tts", async (req, res) => {
   try {
-    const { text, voice = "alloy" } = req.body as { text?: string; voice?: string };
+    const { text, voice = "ar" } = req.body as { text?: string; voice?: string };
     if (!text?.trim()) {
       res.status(400).json({ error: "يجب تقديم النص" });
       return;
     }
 
-    const openai = getOpenAI();
-
-    const validVoices = ["alloy", "echo", "fable", "onyx", "nova", "shimmer"];
-    const selectedVoice = validVoices.includes(voice) ? voice : "alloy";
-
-    const mp3 = await openai.audio.speech.create({
-      model: "tts-1",
-      voice: selectedVoice as "alloy" | "echo" | "fable" | "onyx" | "nova" | "shimmer",
-      input: text,
-      response_format: "mp3",
+    // Return TTS config for frontend to use Web Speech API (browser native, no API key needed)
+    const lang = voice.startsWith('ar') ? 'ar' : voice.startsWith('en') ? 'en' : voice.length <= 3 ? voice : 'ar';
+    res.json({
+      method: 'webSpeech',
+      text: text.slice(0, 500),
+      lang,
+      rate: 0.9,
+      pitch: 1.0,
+      volume: 1.0,
     });
-
-    const buffer = Buffer.from(await mp3.arrayBuffer());
-    res.setHeader("Content-Type", "audio/mpeg");
-    res.setHeader("Content-Length", buffer.length);
-    res.send(buffer);
   } catch (err) {
     const msg = err instanceof Error ? err.message : "خطأ غير معروف";
     res.status(500).json({ error: msg });

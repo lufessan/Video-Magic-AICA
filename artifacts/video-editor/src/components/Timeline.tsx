@@ -166,6 +166,7 @@ function ClipBlock({ clip, pixelsPerSecond, isSelected, onSelect, onRemove, onSp
         zIndex: isSelected ? 10 : 1,
       }}
       onMouseDown={e => startDrag(e, 'move')}
+      onClick={e => e.stopPropagation()}
       onContextMenu={onContextMenu}
     >
       {/* Left resize handle */}

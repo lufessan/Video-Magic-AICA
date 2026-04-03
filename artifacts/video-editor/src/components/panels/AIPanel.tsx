@@ -37,7 +37,7 @@ export default function AIPanel() {
   const ttsAudioRef = useRef<HTMLAudioElement | null>(null);
 
   const [ttsText, setTtsText] = useState('');
-  const [ttsVoice, setTtsVoice] = useState('alloy');
+  const [ttsVoice, setTtsVoice] = useState('ar');
   const [tts, setTts] = useState<TaskState>({ status: 'idle', progress: 0 });
 
   const [translateText, setTranslateText] = useState('');
@@ -50,28 +50,33 @@ export default function AIPanel() {
   const [musicMood, setMusicMood] = useState('هادئ');
   const [music, setMusic] = useState<TaskState>({ status: 'idle', progress: 0 });
 
-  // AI TTS using OpenAI via backend
-  const runTTS = async () => {
+  // TTS using Web Speech API (browser native, supports Arabic and many languages)
+  const runTTS = () => {
     if (!ttsText.trim()) return;
-    setTts({ status: 'processing', progress: 20 });
-    try {
-      setTts(prev => ({ ...prev, progress: 50 }));
-      const audioUrl = await textToSpeech(ttsText, ttsVoice);
-      setTts({ status: 'processing', progress: 80, audioUrl });
 
-      // Play the generated audio
-      if (ttsAudioRef.current) {
-        ttsAudioRef.current.pause();
-        URL.revokeObjectURL(ttsAudioRef.current.src);
-      }
-      const audio = new Audio(audioUrl);
-      ttsAudioRef.current = audio;
-      audio.play().catch(() => {});
+    const synth = window.speechSynthesis;
+    if (!synth) {
+      setTts({ status: 'error', progress: 0, error: 'المتصفح لا يدعم تحويل النص إلى صوت' });
+      return;
+    }
 
-      // Estimate duration from text length
-      const estimatedDuration = Math.max(2, ttsText.length * 0.07);
+    synth.cancel();
+    setTts({ status: 'processing', progress: 30 });
 
-      // Add as a clip to audio track
+    const utterance = new SpeechSynthesisUtterance(ttsText);
+    utterance.lang = ttsVoice;
+    utterance.rate = 0.9;
+    utterance.pitch = 1.0;
+    utterance.volume = 1.0;
+
+    // Try to find an appropriate voice
+    const voices = synth.getVoices();
+    const matchVoice = voices.find(v => v.lang.startsWith(ttsVoice));
+    if (matchVoice) utterance.voice = matchVoice;
+
+    utterance.onstart = () => setTts({ status: 'processing', progress: 60 });
+    utterance.onend = () => {
+      const estimatedDuration = Math.max(2, ttsText.length * 0.08);
       const audioTrack = project.tracks.find(t => t.type === 'audio');
       if (audioTrack) {
         addClip(audioTrack.id, {
@@ -79,15 +84,16 @@ export default function AIPanel() {
           name: `TTS: ${ttsText.slice(0, 25)}`,
           startTime: currentTime,
           duration: estimatedDuration,
-          src: audioUrl,
           color: '#059669',
         });
       }
-      setTts({ status: 'done', progress: 100, result: 'تم توليد الصوت بالذكاء الاصطناعي ✓', audioUrl });
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setTts({ status: 'error', progress: 0, error: msg });
-    }
+      setTts({ status: 'done', progress: 100, result: 'تم تشغيل الصوت وإضافة مقطع للخط الزمني ✓' });
+    };
+    utterance.onerror = (e) => {
+      setTts({ status: 'error', progress: 0, error: `خطأ في الصوت: ${e.error}` });
+    };
+
+    synth.speak(utterance);
   };
 
   // Real translation via backend proxy (MyMemory free API)
@@ -345,11 +351,17 @@ export default function AIPanel() {
       });
       setImageGen(prev => ({ ...prev, progress: 70 }));
       if (!res.ok) throw new Error('فشل توليد الصورة');
-      const data = await res.json() as { b64_json?: string; error?: string };
+      const data = await res.json() as { b64_json?: string; url?: string; error?: string };
       if (data.error) throw new Error(data.error);
-      if (!data.b64_json) throw new Error('لم يتم إرجاع الصورة');
-      const dataUrl = `data:image/png;base64,${data.b64_json}`;
-      setGeneratedImageUrl(dataUrl);
+      let imageUrl: string;
+      if (data.url) {
+        imageUrl = data.url;
+      } else if (data.b64_json) {
+        imageUrl = `data:image/png;base64,${data.b64_json}`;
+      } else {
+        throw new Error('لم يتم إرجاع الصورة');
+      }
+      setGeneratedImageUrl(imageUrl);
       // Auto-add to timeline
       const imageTrack = project.tracks.find(t => t.type === 'image') || project.tracks.find(t => t.type === 'video');
       if (imageTrack) {
@@ -358,7 +370,7 @@ export default function AIPanel() {
           name: `AI: ${imagePrompt.slice(0, 25)}`,
           startTime: currentTime,
           duration: 5,
-          src: dataUrl,
+          src: imageUrl,
           color: '#7c3aed',
         });
       }
@@ -507,12 +519,14 @@ export default function AIPanel() {
                 className="w-full p-1.5 text-[10px] rounded-lg outline-none"
                 style={{ background: 'hsl(var(--input))', border: '1px solid hsl(var(--border))', color: 'hsl(var(--foreground))' }}
               >
-                <option value="alloy">Alloy - محايد</option>
-                <option value="nova">Nova - أنثوي</option>
-                <option value="echo">Echo - ذكوري</option>
-                <option value="fable">Fable - دافئ</option>
-                <option value="onyx">Onyx - عميق</option>
-                <option value="shimmer">Shimmer - ناعم</option>
+                <option value="ar">🇸🇦 عربي</option>
+                <option value="ar-SA">🇸🇦 عربي (السعودية)</option>
+                <option value="ar-EG">🇪🇬 عربي (مصر)</option>
+                <option value="en">🇬🇧 إنجليزي</option>
+                <option value="fr">🇫🇷 فرنسي</option>
+                <option value="de">🇩🇪 ألماني</option>
+                <option value="es">🇪🇸 إسباني</option>
+                <option value="tr">🇹🇷 تركي</option>
               </select>
               <button
                 onClick={runTTS}
@@ -520,7 +534,7 @@ export default function AIPanel() {
                 className="w-full py-1.5 rounded-lg text-[11px] font-medium flex items-center justify-center gap-1.5 transition-all disabled:opacity-50"
                 style={{ background: 'linear-gradient(135deg, hsl(var(--primary)), hsl(263 75% 50%))', color: 'white' }}
               >
-                <Sparkles size={11} /> توليد صوت بالذكاء الاصطناعي
+                <Sparkles size={11} /> تشغيل النص بالصوت
               </button>
             </>
           )}

@@ -107,16 +107,39 @@ export async function generateImage(prompt: string): Promise<string> {
     body: JSON.stringify({ prompt }),
   });
   if (!res.ok) throw new Error(`خطأ في توليد الصورة: ${res.status}`);
-  const data = await res.json() as { b64_json?: string; error?: string };
+  const data = await res.json() as { b64_json?: string; url?: string; error?: string };
   if (data.error) throw new Error(data.error);
-  return data.b64_json || '';
+  if (data.url) return data.url;
+  if (data.b64_json) return `data:image/png;base64,${data.b64_json}`;
+  throw new Error('لم يتم توليد الصورة');
 }
 
-export async function generateCaption(topic: string, style = 'احترافي', lang = 'ar'): Promise<string> {
+// Jamendo music search
+export interface JamendoTrack {
+  id: string;
+  name: string;
+  artist: string;
+  album: string;
+  duration: number;
+  audio_url: string;
+  thumbnail: string;
+  genre: string;
+}
+
+export async function searchJamendoMusic(query: string, genre?: string, limit = 20): Promise<{ tracks: JamendoTrack[]; count: number }> {
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (query.trim()) params.set('query', query);
+  if (genre) params.set('genre', genre);
+  const res = await fetch(`${API_BASE}/jamendo/tracks?${params.toString()}`);
+  if (!res.ok) throw new Error(`خطأ في البحث عن الموسيقى: ${res.status}`);
+  return res.json() as Promise<{ tracks: JamendoTrack[]; count: number }>;
+}
+
+export async function generateCaption(topic: string, style = 'احترافي', lang = 'ar', duration?: number): Promise<string> {
   const res = await fetch(`${AI_BASE}/generate-caption`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ topic, style, lang }),
+    body: JSON.stringify({ topic, style, lang, duration }),
   });
   if (!res.ok) throw new Error(`خطأ في توليد التعليق: ${res.status}`);
   const data = await res.json() as { caption?: string; error?: string };
