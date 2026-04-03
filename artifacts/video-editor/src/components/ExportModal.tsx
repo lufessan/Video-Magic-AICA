@@ -16,9 +16,9 @@ const VIDEO_FORMATS = [
   { id: 'mkv', label: 'MKV', ext: 'mkv', desc: 'يتطلب FFmpeg — قريباً', icon: '📦', mimeType: '', supported: false },
 ];
 
-const AUDIO_FORMATS = [
+const AUDIO_FORMATS: { id: string; label: string; ext: string; desc: string; icon: string; supported: boolean }[] = [
   { id: 'wav', label: 'WAV', ext: 'wav', desc: 'جودة أصلية — بدون ضغط', icon: '🎙️', supported: true },
-  { id: 'ogg', label: 'OGG Vorbis', ext: 'ogg', desc: 'مفتوح المصدر — ضغط جيد', icon: '🔊', supported: true },
+  { id: 'ogg', label: 'OGG Vorbis', ext: 'ogg', desc: 'يتطلب WebAssembly — قريباً', icon: '🔊', supported: false },
   { id: 'mp3', label: 'MP3', ext: 'mp3', desc: 'يتطلب مكتبة خارجية', icon: '🎵', supported: false },
   { id: 'aac', label: 'AAC', ext: 'aac', desc: 'يتطلب مكتبة خارجية', icon: '🎤', supported: false },
   { id: 'flac', label: 'FLAC', ext: 'flac', desc: 'يتطلب مكتبة خارجية', icon: '💎', supported: false },
@@ -340,7 +340,7 @@ export default function ExportModal({ onClose }: ExportModalProps) {
             <div className="grid grid-cols-3 gap-2">
               {(([
                 { id: 'video', label: 'فيديو', icon: <Video size={16} />, color: '#7c3aed', desc: 'WebM مدعوم' },
-                { id: 'audio', label: 'صوت فقط', icon: <Music size={16} />, color: '#059669', desc: 'WAV / OGG' },
+                { id: 'audio', label: 'صوت فقط', icon: <Music size={16} />, color: '#059669', desc: 'WAV مدعوم' },
                 { id: 'image', label: 'لقطة شاشة', icon: <Image size={16} />, color: '#2563eb', desc: 'PNG / JPEG / WebP' },
               ] as { id: 'video' | 'audio' | 'image'; label: string; icon: ReactNode; color: string; desc: string }[])).map(t => (
                 <button
@@ -549,13 +549,13 @@ export default function ExportModal({ onClose }: ExportModalProps) {
             إغلاق
           </button>
           <button
-            onClick={done ? onClose : handleExport}
-            disabled={isExporting || !!errorMsg}
+            onClick={done ? onClose : () => { setErrorMsg(''); handleExport(); }}
+            disabled={isExporting}
             className="flex items-center gap-2 px-6 py-2.5 rounded-xl text-sm font-semibold transition-all"
             style={{
               background: done ? '#059669' : errorMsg ? '#dc2626' : 'linear-gradient(135deg, hsl(var(--primary)), hsl(263 100% 55%))',
               color: 'white',
-              opacity: (isExporting || (!!errorMsg && !done)) ? 0.8 : 1,
+              opacity: isExporting ? 0.8 : 1,
               boxShadow: done ? '0 4px 16px #05966944' : '0 4px 16px hsl(var(--primary) / 0.4)',
             }}
           >
@@ -564,7 +564,7 @@ export default function ExportModal({ onClose }: ExportModalProps) {
             ) : done ? (
               <><Check size={15} />تم بنجاح</>
             ) : errorMsg ? (
-              <>خطأ — أعد المحاولة</>
+              <><Download size={15} />أعد المحاولة</>
             ) : (
               <><Download size={15} />استخراج</>
             )}
