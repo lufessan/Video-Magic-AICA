@@ -2,30 +2,19 @@ kind = "web"
 previewPath = "/"
 title = "محرر الفيديو الذكي"
 version = "1.0.0"
-id = "artifacts/video-editor"
-router = "path"
-
-[[integratedSkills]]
-name = "react-vite"
-version = "1.0.0"
 
 [[services]]
-name = "web"
-paths = [ "/" ]
-localPort = 23091
+localPort = 5000
+name = "Start application"
+paths = ["/"]
 
 [services.development]
-run = "pnpm --filter @workspace/video-editor run dev"
+run = "PORT=5000 pnpm --filter @workspace/video-editor run dev"
 
 [services.production]
-build = [ "pnpm", "--filter", "@workspace/video-editor", "run", "build" ]
-publicDir = "artifacts/video-editor/dist/public"
-serve = "static"
 
-[[services.production.rewrites]]
-from = "/*"
-to = "/index.html"
+[services.production.build]
+args = ["pnpm", "--filter", "@workspace/video-editor", "run", "build"]
 
-[services.env]
-PORT = "23091"
-BASE_PATH = "/"
+[services.production.build.env]
+NODE_ENV = "production"
