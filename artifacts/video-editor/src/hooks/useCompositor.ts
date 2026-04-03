@@ -99,6 +99,13 @@ function drawClip(
   const absW = (clipW / 100) * canvasW;
   const absH = (clipH / 100) * canvasH;
 
+  // Apply horizontal flip if set
+  if ((clip as { flippedX?: boolean }).flippedX) {
+    ctx.translate(absX + absW, absY);
+    ctx.scale(-1, 1);
+    ctx.translate(-absX, -absY);
+  }
+
   if (clip.type === 'text') {
     const sz = clip.fontSize || 48;
     const scaledSz = (sz / 100) * canvasH;

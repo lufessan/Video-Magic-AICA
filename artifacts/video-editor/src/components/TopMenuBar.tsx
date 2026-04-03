@@ -223,7 +223,15 @@ export default function TopMenuBar() {
           const { selectedClipId, removeClip } = useEditorStore.getState();
           if (selectedClipId) removeClip(selectedClipId);
         }},
-        { label: 'تحديد الكل', shortcut: 'Ctrl+A', action: () => {} },
+        { label: 'تحديد الكل', shortcut: 'Ctrl+A', action: () => {
+          const { project, setSelectedClip, setSelectedTrack } = useEditorStore.getState();
+          const firstTrack = project.tracks.find(t => t.clips.length > 0);
+          if (firstTrack) {
+            setSelectedTrack(firstTrack.id);
+            const firstClip = firstTrack.clips.reduce((a, b) => a.startTime < b.startTime ? a : b, firstTrack.clips[0]);
+            if (firstClip) setSelectedClip(firstClip.id);
+          }
+        }},
       ]
     },
     {

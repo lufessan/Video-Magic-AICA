@@ -213,18 +213,22 @@ export default function PropertiesPanel() {
           <p className="text-[10px] font-semibold text-[hsl(var(--muted-foreground))]">إجراءات سريعة</p>
           <div className="grid grid-cols-2 gap-1.5">
             <button
-              className="flex items-center gap-1 px-2 py-1.5 rounded-lg text-[10px] transition-all hover:brightness-110"
+              onClick={() => updateClip(clip.id, { opacity: 1, speed: 1, volume: 100, x: 0, y: 0, width: 100, height: 100 })}
+              className="flex items-center gap-1 px-2 py-1.5 rounded-lg text-[10px] transition-all hover:brightness-110 active:scale-95"
               style={{ background: 'hsl(var(--secondary))', color: 'hsl(var(--muted-foreground))' }}
+              title="إعادة تعيين كل الخصائص للقيم الافتراضية"
             >
               <RotateCcw size={10} />
               إعادة تعيين
             </button>
             <button
-              className="flex items-center gap-1 px-2 py-1.5 rounded-lg text-[10px] transition-all hover:brightness-110"
-              style={{ background: 'hsl(var(--secondary))', color: 'hsl(var(--muted-foreground))' }}
+              onClick={() => updateClip(clip.id, { flippedX: !(clip as { flippedX?: boolean }).flippedX } as Parameters<typeof updateClip>[1])}
+              className="flex items-center gap-1 px-2 py-1.5 rounded-lg text-[10px] transition-all hover:brightness-110 active:scale-95"
+              style={{ background: (clip as { flippedX?: boolean }).flippedX ? 'hsl(var(--primary))' : 'hsl(var(--secondary))', color: (clip as { flippedX?: boolean }).flippedX ? 'white' : 'hsl(var(--muted-foreground))' }}
+              title="قلب المقطع أفقياً"
             >
               <FlipHorizontal2 size={10} />
-              قلب أفقي
+              {(clip as { flippedX?: boolean }).flippedX ? 'إلغاء القلب' : 'قلب أفقي'}
             </button>
           </div>
         </div>

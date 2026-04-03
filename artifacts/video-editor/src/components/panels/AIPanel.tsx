@@ -2,7 +2,7 @@ import { useState, useRef } from 'react';
 import { useEditorStore } from '../../store/editorStore';
 import {
   Brain, Sparkles, Loader2, Check, Volume2, FileText,
-  Languages, Music, Zap, Scissors, Image, AlertCircle, X
+  Languages, Music, Zap, Image, AlertCircle, X, Wand2
 } from 'lucide-react';
 import { translateText as apiTranslate, searchFreesound } from '../../lib/api';
 
@@ -300,6 +300,117 @@ export default function AIPanel() {
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       setBgRemoval({ status: 'error', progress: 0, error: msg });
+    }
+  };
+
+  // AI Clip Analysis via backend
+  const [clipAnalysis, setClipAnalysis] = useState<TaskState>({ status: 'idle', progress: 0 });
+
+  const runClipAnalysis = async () => {
+    const selectedClip = project.tracks.flatMap(t => t.clips).find(c => c.id);
+    if (!selectedClip) {
+      setClipAnalysis({ status: 'error', progress: 0, error: 'أضف مقطعاً إلى الخط الزمني أولاً' });
+      return;
+    }
+    setClipAnalysis({ status: 'processing', progress: 30 });
+    try {
+      const res = await fetch('/api/ai/analyze-clip', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          clipName: selectedClip.name,
+          clipType: selectedClip.type,
+          duration: selectedClip.duration,
+          effects: selectedClip.filters || [],
+        }),
+      });
+      setClipAnalysis(prev => ({ ...prev, progress: 80 }));
+      if (!res.ok) throw new Error('فشل الاتصال بالذكاء الاصطناعي');
+      const data = await res.json() as { analysis?: string; error?: string };
+      if (data.error) throw new Error(data.error);
+      setClipAnalysis({ status: 'done', progress: 100, result: data.analysis });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setClipAnalysis({ status: 'error', progress: 0, error: msg });
+    }
+  };
+
+  // AI Image Generation via backend
+  const [imagePrompt, setImagePrompt] = useState('');
+  const [imageGen, setImageGen] = useState<TaskState>({ status: 'idle', progress: 0 });
+  const [generatedImageUrl, setGeneratedImageUrl] = useState<string | null>(null);
+
+  const runImageGen = async () => {
+    if (!imagePrompt.trim()) return;
+    setImageGen({ status: 'processing', progress: 20 });
+    setGeneratedImageUrl(null);
+    try {
+      const res = await fetch('/api/ai/generate-image', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt: imagePrompt }),
+      });
+      setImageGen(prev => ({ ...prev, progress: 70 }));
+      if (!res.ok) throw new Error('فشل توليد الصورة');
+      const data = await res.json() as { b64_json?: string; error?: string };
+      if (data.error) throw new Error(data.error);
+      if (!data.b64_json) throw new Error('لم يتم إرجاع الصورة');
+      const dataUrl = `data:image/png;base64,${data.b64_json}`;
+      setGeneratedImageUrl(dataUrl);
+      // Auto-add to timeline
+      const imageTrack = project.tracks.find(t => t.type === 'image') || project.tracks.find(t => t.type === 'video');
+      if (imageTrack) {
+        addClip(imageTrack.id, {
+          type: 'image',
+          name: `AI: ${imagePrompt.slice(0, 25)}`,
+          startTime: currentTime,
+          duration: 5,
+          src: dataUrl,
+          color: '#7c3aed',
+        });
+      }
+      setImageGen({ status: 'done', progress: 100, result: 'تم توليد الصورة وإضافتها للخط الزمني ✓' });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setImageGen({ status: 'error', progress: 0, error: msg });
+    }
+  };
+
+  // AI Caption Generation
+  const [captionTopic, setCaptionTopic] = useState('');
+  const [captionStyle, setCaptionStyle] = useState('احترافي');
+  const [caption, setCaption] = useState<TaskState>({ status: 'idle', progress: 0 });
+
+  const runCaptionGen = async () => {
+    if (!captionTopic.trim()) return;
+    setCaption({ status: 'processing', progress: 40 });
+    try {
+      const res = await fetch('/api/ai/generate-caption', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ topic: captionTopic, style: captionStyle }),
+      });
+      setCaption(prev => ({ ...prev, progress: 80 }));
+      if (!res.ok) throw new Error('فشل توليد التعليق');
+      const data = await res.json() as { caption?: string; error?: string };
+      if (data.error) throw new Error(data.error);
+      setCaption({ status: 'done', progress: 100, result: data.caption });
+      // Add as text clip on timeline
+      const textTrack = project.tracks.find(t => t.type === 'text');
+      if (textTrack && data.caption) {
+        addClip(textTrack.id, {
+          type: 'text',
+          name: `تعليق AI`,
+          startTime: currentTime,
+          duration: 5,
+          text: data.caption,
+          color: '#7c3aed',
+          fontSize: 20,
+        });
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setCaption({ status: 'error', progress: 0, error: msg });
     }
   };
 
@@ -737,12 +848,179 @@ export default function AIPanel() {
           )}
         </div>
 
+        {/* AI Clip Analysis */}
+        <div className="rounded-xl p-3 space-y-2" style={{ background: 'hsl(var(--secondary))', border: '1px solid hsl(var(--border))' }}>
+          <div className="flex items-center gap-2">
+            <div className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: 'hsl(var(--primary)/0.2)' }}>
+              <Brain size={13} style={{ color: 'hsl(var(--primary))' }} />
+            </div>
+            <div>
+              <p className="text-xs font-semibold">تحليل المقاطع بالذكاء الاصطناعي</p>
+              <p className="text-[9px] text-[hsl(var(--muted-foreground))]">اقتراحات احترافية فورية</p>
+            </div>
+            {clipAnalysis.status !== 'idle' && clipAnalysis.status !== 'processing' && (
+              <button onClick={() => setClipAnalysis({ status: 'idle', progress: 0 })} className="mr-auto p-0.5">
+                <X size={11} className="text-[hsl(var(--muted-foreground))]" />
+              </button>
+            )}
+          </div>
+          {(clipAnalysis.status === 'idle' || clipAnalysis.status === 'error') && (
+            <button
+              onClick={runClipAnalysis}
+              className="w-full py-1.5 rounded-lg text-[11px] font-medium flex items-center justify-center gap-1.5 transition-all"
+              style={{ background: 'linear-gradient(135deg, hsl(var(--primary)), hsl(263 75% 50%))', color: 'white' }}
+            >
+              <Brain size={11} /> تحليل أول مقطع في الخط الزمني
+            </button>
+          )}
+          {clipAnalysis.status === 'processing' && (
+            <div className="space-y-1.5">
+              <ProgressBar value={clipAnalysis.progress} />
+              <div className="flex items-center justify-center gap-1.5 text-[10px]" style={{ color: 'hsl(var(--primary))' }}>
+                <Loader2 size={11} className="animate-spin" /> الذكاء الاصطناعي يحلل المقطع...
+              </div>
+            </div>
+          )}
+          {clipAnalysis.status === 'done' && clipAnalysis.result && (
+            <div className="p-2 rounded-lg text-[10px] whitespace-pre-wrap leading-relaxed" style={{ background: 'hsl(var(--primary)/0.08)', color: 'hsl(var(--foreground))' }}>
+              {clipAnalysis.result}
+            </div>
+          )}
+          {clipAnalysis.status === 'error' && (
+            <div className="flex items-center gap-1 text-[10px] text-red-400"><AlertCircle size={10} /> {clipAnalysis.error}</div>
+          )}
+        </div>
+
+        {/* AI Image Generation */}
+        <div className="rounded-xl p-3 space-y-2" style={{ background: 'hsl(var(--secondary))', border: '1px solid hsl(var(--border))' }}>
+          <div className="flex items-center gap-2">
+            <div className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: '#7c3aed30' }}>
+              <Image size={13} style={{ color: '#7c3aed' }} />
+            </div>
+            <div>
+              <p className="text-xs font-semibold">توليد صور بالذكاء الاصطناعي</p>
+              <p className="text-[9px] text-[hsl(var(--muted-foreground))]">أدخل وصفاً وسيُولَّد تلقائياً</p>
+            </div>
+            {imageGen.status !== 'idle' && imageGen.status !== 'processing' && (
+              <button onClick={() => { setImageGen({ status: 'idle', progress: 0 }); setGeneratedImageUrl(null); }} className="mr-auto p-0.5">
+                <X size={11} className="text-[hsl(var(--muted-foreground))]" />
+              </button>
+            )}
+          </div>
+          {imageGen.status === 'idle' && (
+            <>
+              <textarea
+                rows={2}
+                value={imagePrompt}
+                onChange={e => setImagePrompt(e.target.value)}
+                placeholder="صف الصورة المطلوبة... مثال: غروب الشمس على البحر بألوان برتقالية"
+                className="w-full p-2 text-[10px] rounded-lg outline-none resize-none"
+                style={{ background: 'hsl(var(--input))', border: '1px solid hsl(var(--border))', color: 'hsl(var(--foreground))' }}
+              />
+              <button
+                onClick={runImageGen}
+                disabled={!imagePrompt.trim()}
+                className="w-full py-1.5 rounded-lg text-[11px] font-medium flex items-center justify-center gap-1.5 transition-all disabled:opacity-50"
+                style={{ background: 'linear-gradient(135deg, #7c3aed, #4c1d95)', color: 'white' }}
+              >
+                <Wand2 size={11} /> توليد الصورة
+              </button>
+            </>
+          )}
+          {imageGen.status === 'processing' && (
+            <div className="space-y-1.5">
+              <ProgressBar value={imageGen.progress} />
+              <div className="flex items-center justify-center gap-1.5 text-[10px]" style={{ color: '#7c3aed' }}>
+                <Loader2 size={11} className="animate-spin" /> جاري توليد الصورة...
+              </div>
+            </div>
+          )}
+          {imageGen.status === 'done' && (
+            <div className="space-y-1.5">
+              {generatedImageUrl && (
+                <img src={generatedImageUrl} alt="AI generated" className="w-full rounded-lg" style={{ maxHeight: 120, objectFit: 'cover' }} />
+              )}
+              <p className="text-[10px]" style={{ color: '#059669' }}>✓ {imageGen.result}</p>
+            </div>
+          )}
+          {imageGen.status === 'error' && (
+            <div className="flex items-center gap-1 text-[10px] text-red-400"><AlertCircle size={10} /> {imageGen.error}</div>
+          )}
+        </div>
+
+        {/* AI Caption Generation */}
+        <div className="rounded-xl p-3 space-y-2" style={{ background: 'hsl(var(--secondary))', border: '1px solid hsl(var(--border))' }}>
+          <div className="flex items-center gap-2">
+            <div className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: '#06966930' }}>
+              <Wand2 size={13} style={{ color: '#059669' }} />
+            </div>
+            <div>
+              <p className="text-xs font-semibold">توليد تعليق ذكي</p>
+              <p className="text-[9px] text-[hsl(var(--muted-foreground))]">إنشاء نص إبداعي للفيديو</p>
+            </div>
+            {caption.status !== 'idle' && caption.status !== 'processing' && (
+              <button onClick={() => setCaption({ status: 'idle', progress: 0 })} className="mr-auto p-0.5">
+                <X size={11} className="text-[hsl(var(--muted-foreground))]" />
+              </button>
+            )}
+          </div>
+          {caption.status === 'idle' && (
+            <>
+              <input
+                type="text"
+                value={captionTopic}
+                onChange={e => setCaptionTopic(e.target.value)}
+                placeholder="موضوع الفيديو... مثال: رحلة إلى باريس"
+                className="w-full p-2 text-[10px] rounded-lg outline-none"
+                style={{ background: 'hsl(var(--input))', border: '1px solid hsl(var(--border))', color: 'hsl(var(--foreground))' }}
+              />
+              <div className="flex gap-1 flex-wrap">
+                {['احترافي', 'إبداعي', 'رسمي', 'مضحك'].map(s => (
+                  <button
+                    key={s}
+                    onClick={() => setCaptionStyle(s)}
+                    className="px-2 py-0.5 rounded-full text-[10px] transition-all"
+                    style={captionStyle === s ? { background: '#059669', color: 'white' } : { background: 'hsl(var(--muted))', color: 'hsl(var(--muted-foreground))' }}
+                  >
+                    {s}
+                  </button>
+                ))}
+              </div>
+              <button
+                onClick={runCaptionGen}
+                disabled={!captionTopic.trim()}
+                className="w-full py-1.5 rounded-lg text-[11px] font-medium flex items-center justify-center gap-1.5 transition-all disabled:opacity-50"
+                style={{ background: 'linear-gradient(135deg, #059669, #047857)', color: 'white' }}
+              >
+                <Sparkles size={11} /> إنشاء التعليق
+              </button>
+            </>
+          )}
+          {caption.status === 'processing' && (
+            <div className="space-y-1.5">
+              <ProgressBar value={caption.progress} />
+              <div className="flex items-center justify-center gap-1.5 text-[10px]" style={{ color: '#059669' }}>
+                <Loader2 size={11} className="animate-spin" /> الذكاء الاصطناعي يكتب التعليق...
+              </div>
+            </div>
+          )}
+          {caption.status === 'done' && caption.result && (
+            <div className="p-2 rounded-lg text-[10px] leading-relaxed" style={{ background: '#05966910', color: 'hsl(var(--foreground))', border: '1px solid #05966940' }}>
+              <p className="font-medium mb-1" style={{ color: '#059669' }}>✓ التعليق المُولَّد (تمت إضافته للخط الزمني):</p>
+              <p className="font-semibold">{caption.result}</p>
+            </div>
+          )}
+          {caption.status === 'error' && (
+            <div className="flex items-center gap-1 text-[10px] text-red-400"><AlertCircle size={10} /> {caption.error}</div>
+          )}
+        </div>
+
         {/* Info note */}
         <div
           className="p-2.5 rounded-lg text-[9px] leading-relaxed"
           style={{ background: 'hsl(var(--primary)/0.05)', border: '1px solid hsl(var(--primary)/0.15)', color: 'hsl(var(--muted-foreground))' }}
         >
-          جميع الأدوات مجانية: Web Speech API للتحدث والاستماع، MyMemory للترجمة، Freesound للموسيقى، Canvas API لإزالة الخلفية وتحسين الجودة. لا تحتاج لأي اشتراك.
+          الأدوات المجانية: Web Speech API للتحدث والاستماع، MyMemory للترجمة، Freesound للموسيقى، Canvas API لإزالة الخلفية. الأدوات بالذكاء الاصطناعي: تحليل المقاطع، توليد الصور، إنشاء التعليقات.
         </div>
       </div>
     </div>

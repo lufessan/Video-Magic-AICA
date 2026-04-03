@@ -24,6 +24,7 @@ export interface Clip {
   height?: number;
   audioMuted?: boolean;
   reversed?: boolean;
+  flippedX?: boolean;
   url?: string;
   trimStart?: number;
 }
