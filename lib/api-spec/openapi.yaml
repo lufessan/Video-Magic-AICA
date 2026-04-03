@@ -213,6 +213,102 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /ai/analyze-clip:
+    post:
+      operationId: analyzeClip
+      tags: [ai]
+      summary: Analyze a video clip with AI
+      description: Uses GPT to analyze a clip and return professional improvement suggestions in Arabic.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AnalyzeClipRequest"
+      responses:
+        "200":
+          description: AI analysis result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnalyzeClipResponse"
+        "400":
+          description: Missing clip information
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: AI analysis failed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /ai/generate-image:
+    post:
+      operationId: generateImage
+      tags: [ai]
+      summary: Generate an AI image from a text prompt
+      description: Uses gpt-image-1 to generate an image. Returns base64-encoded PNG.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenerateImageRequest"
+      responses:
+        "200":
+          description: Generated image in base64
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GenerateImageResponse"
+        "400":
+          description: Missing prompt
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Image generation failed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /ai/generate-caption:
+    post:
+      operationId: generateCaption
+      tags: [ai]
+      summary: Generate a smart caption for a video
+      description: Uses GPT to generate a creative Arabic caption based on a topic and style.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GenerateCaptionRequest"
+      responses:
+        "200":
+          description: Generated caption text
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GenerateCaptionResponse"
+        "400":
+          description: Missing topic
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Caption generation failed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
 components:
   schemas:
     HealthStatus:
@@ -231,6 +327,77 @@ components:
           description: Human-readable error message
       required:
         - error
+
+    AnalyzeClipRequest:
+      type: object
+      properties:
+        clipName:
+          type: string
+          description: Name of the clip
+        clipType:
+          type: string
+          description: Type of the clip (video, audio, image, text, effect)
+        duration:
+          type: number
+          description: Duration of the clip in seconds
+        effects:
+          type: array
+          items:
+            type: string
+          description: Current CSS filter effects applied to the clip
+
+    AnalyzeClipResponse:
+      type: object
+      properties:
+        analysis:
+          type: string
+          description: AI-generated analysis and suggestions in Arabic
+      required:
+        - analysis
+
+    GenerateImageRequest:
+      type: object
+      properties:
+        prompt:
+          type: string
+          description: Text description of the image to generate
+      required:
+        - prompt
+
+    GenerateImageResponse:
+      type: object
+      properties:
+        b64_json:
+          type: string
+          description: Base64-encoded PNG image
+      required:
+        - b64_json
+
+    GenerateCaptionRequest:
+      type: object
+      properties:
+        topic:
+          type: string
+          description: Topic or subject of the video
+        style:
+          type: string
+          description: Desired style (e.g. احترافي, إبداعي, رسمي, مضحك)
+          default: احترافي
+        lang:
+          type: string
+          description: Target language code
+          default: ar
+      required:
+        - topic
+
+    GenerateCaptionResponse:
+      type: object
+      properties:
+        caption:
+          type: string
+          description: AI-generated caption text
+      required:
+        - caption
 
     PexelsPhoto:
       type: object
