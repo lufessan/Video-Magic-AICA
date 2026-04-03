@@ -1,9 +1,8 @@
-import { useState, useRef, useCallback } from 'react';
+import { useState, useRef } from 'react';
 import { useEditorStore } from '../../store/editorStore';
 import { MediaItem } from '../../types/editor';
 import { Upload, Search, Plus, Image, Video, Music, Loader2, Globe, Mic, StopCircle, AlertCircle } from 'lucide-react';
-
-const PEXELS_API_KEY = 'LkVFxbV1h3DRJL3KOVi6S9PV3nrFaMfNGqt8j4U5xqIbOBjmRE3hJVYm';
+import { searchPexelsPhotos, searchPexelsVideos } from '../../lib/api';
 
 interface PexelsPhoto {
   id: number;
@@ -103,15 +102,12 @@ export default function MediaPanel() {
     setSearchError('');
     setPexelsResults([]);
     try {
-      const endpoint = pexelsType === 'videos'
-        ? `https://api.pexels.com/videos/search?query=${encodeURIComponent(search)}&per_page=12`
-        : `https://api.pexels.com/v1/search?query=${encodeURIComponent(search)}&per_page=12`;
-      const res = await fetch(endpoint, {
-        headers: { Authorization: PEXELS_API_KEY },
-      });
-      if (!res.ok) throw new Error(`خطأ في الاتصال: ${res.status}`);
-      const data = await res.json();
-      const results = pexelsType === 'videos' ? data.videos || [] : data.photos || [];
+      const data = pexelsType === 'videos'
+        ? await searchPexelsVideos(search) as { videos?: PexelsVideo[] }
+        : await searchPexelsPhotos(search) as { photos?: PexelsPhoto[] };
+      const results = pexelsType === 'videos'
+        ? (data as { videos?: PexelsVideo[] }).videos || []
+        : (data as { photos?: PexelsPhoto[] }).photos || [];
       setPexelsResults(results);
       if (results.length === 0) setSearchError('لم يتم العثور على نتائج');
     } catch (err: unknown) {

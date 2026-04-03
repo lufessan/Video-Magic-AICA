@@ -4,6 +4,7 @@ import {
   Brain, Sparkles, Loader2, Check, Volume2, FileText,
   Languages, Music, Zap, Scissors, Image, AlertCircle, X
 } from 'lucide-react';
+import { translateText as apiTranslate, searchFreesound } from '../../lib/api';
 
 type TaskStatus = 'idle' | 'processing' | 'done' | 'error';
 
@@ -96,18 +97,13 @@ export default function AIPanel() {
     }
   };
 
-  // Real translation using MyMemory free API (no key required)
+  // Real translation via backend proxy (MyMemory free API)
   const runTranslate = async () => {
     if (!translateText.trim()) return;
     setTranslate({ status: 'processing', progress: 20 });
     try {
       setTranslate(prev => ({ ...prev, progress: 50 }));
-      const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(translateText)}&langpair=ar|${translateTarget}`;
-      const res = await fetch(url);
-      if (!res.ok) throw new Error('فشل الاتصال بخدمة الترجمة');
-      const data = await res.json();
-      const translated = data?.responseData?.translatedText;
-      if (!translated) throw new Error('لم يتم الحصول على ترجمة');
+      const translated = await apiTranslate(translateText, translateTarget);
       setTranslate({ status: 'done', progress: 100, result: translated });
       // Add translated text as text clip
       const textTrack = project.tracks.find(t => t.type === 'text');
@@ -199,57 +195,51 @@ export default function AIPanel() {
     recognition.start();
   };
 
-  // Music generation - Freesound free API search
+  // Music search via backend proxy (Freesound API)
   const runMusicSearch = async () => {
     setMusic({ status: 'processing', progress: 20 });
+    const moodMap: Record<string, string> = {
+      'هادئ': 'calm ambient music',
+      'حيوي': 'energetic upbeat',
+      'حزين': 'sad emotional piano',
+      'سعيد': 'happy cheerful',
+      'تشويقي': 'suspense tension',
+      'رومانسي': 'romantic piano',
+    };
+    const query = moodMap[musicMood] || musicMood;
+    setMusic({ status: 'processing', progress: 60 });
     try {
-      // Search Freesound for free music (no auth required for preview)
-      const moodMap: Record<string, string> = {
-        'هادئ': 'calm ambient music',
-        'حيوي': 'energetic upbeat',
-        'حزين': 'sad emotional piano',
-        'سعيد': 'happy cheerful',
-        'تشويقي': 'suspense tension',
-        'رومانسي': 'romantic piano',
-      };
-      const query = moodMap[musicMood] || musicMood;
-      setMusic({ status: 'processing', progress: 60 });
-      const res = await fetch(`https://freesound.org/apiv2/search/text/?query=${encodeURIComponent(query)}&filter=duration:[30 TO 180]&fields=id,name,previews,duration&token=NTkzMzI3MDA`);
-      
-      if (res.ok) {
-        const data = await res.json();
-        if (data.results && data.results.length > 0) {
-          const track = data.results[0];
-          setMusic({ status: 'done', progress: 100, result: `تم العثور على: ${track.name}` });
-          const audioTrack = project.tracks.find(t => t.type === 'audio');
-          if (audioTrack) {
-            addClip(audioTrack.id, {
-              type: 'audio',
-              name: `موسيقى: ${track.name?.slice(0, 25)}`,
-              startTime: currentTime,
-              duration: track.duration || 60,
-              src: track.previews?.['preview-hq-mp3'],
-              color: '#059669',
-            });
-          }
-          return;
+      const data = await searchFreesound(query) as { results?: Array<{ name: string; duration: number; previews?: { 'preview-hq-mp3'?: string } }> };
+      if (data.results && data.results.length > 0) {
+        const track = data.results[0];
+        setMusic({ status: 'done', progress: 100, result: `تم العثور على: ${track.name}` });
+        const audioTrack = project.tracks.find(t => t.type === 'audio');
+        if (audioTrack) {
+          addClip(audioTrack.id, {
+            type: 'audio',
+            name: `موسيقى: ${track.name?.slice(0, 25)}`,
+            startTime: currentTime,
+            duration: track.duration || 60,
+            src: track.previews?.['preview-hq-mp3'],
+            color: '#059669',
+          });
         }
-      }
-      // Fallback: add placeholder music clip
-      setMusic({ status: 'done', progress: 100, result: `تمت إضافة موسيقى ${musicMood}` });
-      const audioTrack = project.tracks.find(t => t.type === 'audio');
-      if (audioTrack) {
-        addClip(audioTrack.id, {
-          type: 'audio',
-          name: `موسيقى ${musicMood}`,
-          startTime: currentTime,
-          duration: 60,
-          color: '#059669',
-        });
+        return;
       }
     } catch {
-      // Fallback on error
-      setMusic({ status: 'done', progress: 100, result: `تمت إضافة مقطع موسيقى ${musicMood}` });
+      // fall through to placeholder
+    }
+    // Fallback: add a placeholder clip with the mood name
+    setMusic({ status: 'done', progress: 100, result: `تمت إضافة موسيقى ${musicMood}` });
+    const audioTrack = project.tracks.find(t => t.type === 'audio');
+    if (audioTrack) {
+      addClip(audioTrack.id, {
+        type: 'audio',
+        name: `موسيقى ${musicMood}`,
+        startTime: currentTime,
+        duration: 60,
+        color: '#059669',
+      });
     }
   };
 

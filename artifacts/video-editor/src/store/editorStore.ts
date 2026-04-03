@@ -13,6 +13,7 @@ interface EditorState {
   isMuted: boolean;
   volume: number;
   history: Project[];
+  future: Project[];
   historyIndex: number;
   mediaLibrary: MediaItem[];
   showGrid: boolean;
@@ -91,6 +92,19 @@ const createDefaultProject = (): Project => ({
 
 const generateId = () => Math.random().toString(36).substr(2, 9);
 
+const MAX_HISTORY = 50;
+
+// Save current project snapshot to history and return new state slice
+function withHistory(state: EditorState, nextProject: Project) {
+  const history = [...state.history, state.project].slice(-MAX_HISTORY);
+  return {
+    project: nextProject,
+    history,
+    future: [],
+    historyIndex: history.length - 1,
+  };
+}
+
 export const useEditorStore = create<EditorState>((set, get) => ({
   project: createDefaultProject(),
   currentTime: 0,
@@ -103,6 +117,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   isMuted: false,
   volume: 100,
   history: [],
+  future: [],
   historyIndex: -1,
   mediaLibrary: [],
   showGrid: true,
@@ -136,20 +151,20 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       locked: false,
       height: type === 'audio' ? 50 : 60,
     };
-    return {
-      project: {
-        ...state.project,
-        tracks: [newTrack, ...state.project.tracks],
-      }
+    const nextProject = {
+      ...state.project,
+      tracks: [newTrack, ...state.project.tracks],
     };
+    return withHistory(state, nextProject);
   }),
 
-  removeTrack: (trackId) => set((state) => ({
-    project: {
+  removeTrack: (trackId) => set((state) => {
+    const nextProject = {
       ...state.project,
       tracks: state.project.tracks.filter(t => t.id !== trackId),
-    }
-  })),
+    };
+    return withHistory(state, nextProject);
+  }),
 
   toggleTrackMute: (trackId) => set((state) => ({
     project: {
@@ -177,35 +192,36 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       id: `clip-${generateId()}`,
       color: TRACK_COLORS[clipData.type],
     };
-    return {
-      project: {
-        ...state.project,
-        tracks: state.project.tracks.map(t =>
-          t.id === trackId ? { ...t, clips: [...t.clips, newClip] } : t
-        ),
-      }
+    const nextProject = {
+      ...state.project,
+      tracks: state.project.tracks.map(t =>
+        t.id === trackId ? { ...t, clips: [...t.clips, newClip] } : t
+      ),
     };
+    return withHistory(state, nextProject);
   }),
 
-  removeClip: (clipId) => set((state) => ({
-    project: {
+  removeClip: (clipId) => set((state) => {
+    const nextProject = {
       ...state.project,
       tracks: state.project.tracks.map(t => ({
         ...t,
         clips: t.clips.filter(c => c.id !== clipId),
       })),
-    }
-  })),
+    };
+    return withHistory(state, nextProject);
+  }),
 
-  updateClip: (clipId, updates) => set((state) => ({
-    project: {
+  updateClip: (clipId, updates) => set((state) => {
+    const nextProject = {
       ...state.project,
       tracks: state.project.tracks.map(t => ({
         ...t,
         clips: t.clips.map(c => c.id === clipId ? { ...c, ...updates } : c),
       })),
-    }
-  })),
+    };
+    return withHistory(state, nextProject);
+  }),
 
   splitClip: (clipId, atTime) => set((state) => {
     let targetClip: Clip | undefined;
@@ -231,16 +247,15 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       duration: targetClip.duration - splitPoint,
     };
     
-    return {
-      project: {
-        ...state.project,
-        tracks: state.project.tracks.map(t =>
-          t.id === targetTrackId
-            ? { ...t, clips: t.clips.filter(c => c.id !== clipId).concat([clip1, clip2]) }
-            : t
-        ),
-      }
+    const nextProject = {
+      ...state.project,
+      tracks: state.project.tracks.map(t =>
+        t.id === targetTrackId
+          ? { ...t, clips: t.clips.filter(c => c.id !== clipId).concat([clip1, clip2]) }
+          : t
+      ),
     };
+    return withHistory(state, nextProject);
   }),
 
   addMediaItem: (item) => set((state) => ({
@@ -255,8 +270,27 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     project: { ...state.project, duration },
   })),
 
-  undo: () => {},
-  redo: () => {},
+  undo: () => set((state) => {
+    if (state.history.length === 0) return state;
+    const prev = state.history[state.history.length - 1];
+    return {
+      project: prev,
+      history: state.history.slice(0, -1),
+      future: [state.project, ...state.future].slice(0, MAX_HISTORY),
+      historyIndex: state.history.length - 2,
+    };
+  }),
+
+  redo: () => set((state) => {
+    if (state.future.length === 0) return state;
+    const next = state.future[0];
+    return {
+      project: next,
+      history: [...state.history, state.project].slice(-MAX_HISTORY),
+      future: state.future.slice(1),
+      historyIndex: state.history.length,
+    };
+  }),
   
   toggleGrid: () => set((state) => ({ showGrid: !state.showGrid })),
   toggleSnap: () => set((state) => ({ snapToGrid: !state.snapToGrid })),
