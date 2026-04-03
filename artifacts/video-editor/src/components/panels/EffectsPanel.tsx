@@ -3,6 +3,33 @@ import { useEditorStore } from '../../store/editorStore';
 import ItemPreviewDrawer, { PreviewItem } from '../ItemPreviewDrawer';
 import { Sparkles, Layers, Check, Zap } from 'lucide-react';
 
+const EFFECT_TO_CSS_FILTER: Record<string, string> = {
+  blur: 'blur(4px)',
+  glow: 'brightness(1.3) saturate(1.8) contrast(1.1)',
+  vignette: 'brightness(0.85) contrast(1.2)',
+  sharpen: 'contrast(1.5) brightness(1.05)',
+  'lens-flare': 'brightness(1.4) saturate(1.5)',
+  shake: '',
+  zoom: '',
+  spin: '',
+  bounce: '',
+  float: '',
+  glitch: 'saturate(2) hue-rotate(15deg) contrast(1.4)',
+  vhs: 'saturate(0.7) contrast(1.3) brightness(0.9) sepia(0.3)',
+  film: 'grayscale(0.3) contrast(1.2) brightness(0.95) sepia(0.2)',
+  'rgb-split': 'saturate(1.8) hue-rotate(5deg)',
+  scanlines: 'contrast(1.1) brightness(0.9)',
+  hologram: 'hue-rotate(180deg) saturate(2) brightness(1.2)',
+  rain: '',
+  snow: '',
+  fire: 'saturate(2) brightness(1.1) sepia(0.3)',
+  particles: 'brightness(1.1) saturate(1.3)',
+  'light-leak': 'brightness(1.3) saturate(1.4) sepia(0.2)',
+  mosaic: 'blur(2px) contrast(1.5)',
+  mirror: '',
+  'tilt-shift': 'blur(1px) saturate(1.4) contrast(1.1)',
+};
+
 // CSS thumbnail generators for each effect
 const EFFECT_THUMB_STYLE = (effect: EffectDef) => ({
   background: effect.thumbBg || 'linear-gradient(135deg, #4c1d95, #1e1b4b)',
@@ -133,7 +160,7 @@ function EffectThumb({ effect, onClick, isActive }: { effect: EffectDef; onClick
 }
 
 export default function EffectsPanel() {
-  const { selectedClipId, project } = useEditorStore();
+  const { selectedClipId, project, updateClip, addClip, addTrack } = useEditorStore();
   const [tab, setTab] = useState<'effects' | 'transitions'>('effects');
   const [category, setCategory] = useState('الكل');
   const [applied, setApplied] = useState<string[]>([]);
@@ -159,7 +186,44 @@ export default function EffectsPanel() {
   };
 
   const handleApply = (item: PreviewItem) => {
-    setApplied(prev => prev.includes(item.id) ? prev.filter(e => e !== item.id) : [...prev, item.id]);
+    const isRemoving = applied.includes(item.id);
+    setApplied(prev => isRemoving ? prev.filter(e => e !== item.id) : [...prev, item.id]);
+
+    if (tab === 'effects') {
+      const cssFilter = EFFECT_TO_CSS_FILTER[item.id];
+      if (selectedClipId) {
+        const selectedClip = project.tracks.flatMap(t => t.clips).find(c => c.id === selectedClipId);
+        if (selectedClip) {
+          if (isRemoving) {
+            const current = selectedClip.filters || [];
+            updateClip(selectedClipId, { filters: current.filter(f => !f.includes(cssFilter || item.id)) });
+          } else if (cssFilter) {
+            const current = selectedClip.filters || [];
+            updateClip(selectedClipId, { filters: [...current.filter(f => f !== cssFilter), cssFilter] });
+          }
+        }
+      } else {
+        let effectTrack = project.tracks.find(t => t.type === 'effect');
+        if (!effectTrack) {
+          addTrack('effect');
+          effectTrack = project.tracks.find(t => t.type === 'effect');
+        }
+        if (effectTrack && !isRemoving) {
+          addClip(effectTrack.id, {
+            type: 'effect',
+            name: item.name,
+            startTime: 0,
+            duration: project.duration,
+            color: item.color || '#dc2626',
+            filters: cssFilter ? [cssFilter] : [],
+          });
+        }
+      }
+    } else {
+      if (selectedClipId && !isRemoving) {
+        updateClip(selectedClipId, { transition: item.id });
+      }
+    }
   };
 
   return (

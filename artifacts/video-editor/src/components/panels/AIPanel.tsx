@@ -55,7 +55,7 @@ function ProgressBar({ value }: ProgressBarProps) {
 }
 
 export default function AIPanel() {
-  const { addClip, project, currentTime } = useEditorStore();
+  const { addClip, project, currentTime, updateClip } = useEditorStore();
   const { speak, cancel } = useTTS();
 
   const [ttsText, setTtsText] = useState('');
@@ -241,6 +241,92 @@ export default function AIPanel() {
         color: '#059669',
       });
     }
+  };
+
+  // AI Background Removal via chroma-key canvas processing
+  const [bgColor, setBgColor] = useState('#00ff00');
+  const [bgTolerance, setBgTolerance] = useState(50);
+  const [bgRemoval, setBgRemoval] = useState<TaskState>({ status: 'idle', progress: 0 });
+
+  const runBgRemoval = async () => {
+    const selectedClip = project.tracks.flatMap(t => t.clips).find(c => c.type === 'image' || c.type === 'video');
+    if (!selectedClip?.src) {
+      setBgRemoval({ status: 'error', progress: 0, error: 'أضف مقطعاً أو صورة إلى الخط الزمني أولاً' });
+      return;
+    }
+    setBgRemoval({ status: 'processing', progress: 20 });
+    try {
+      const img = new window.Image();
+      img.crossOrigin = 'anonymous';
+      await new Promise<void>((res, rej) => {
+        img.onload = () => res();
+        img.onerror = () => rej(new Error('تعذر تحميل الصورة'));
+        img.src = selectedClip.src!;
+      });
+      setBgRemoval(prev => ({ ...prev, progress: 50 }));
+      const canvas = document.createElement('canvas');
+      canvas.width = img.naturalWidth || img.width;
+      canvas.height = img.naturalHeight || img.height;
+      const ctx = canvas.getContext('2d')!;
+      ctx.drawImage(img, 0, 0);
+      const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const d = imgData.data;
+      const r0 = parseInt(bgColor.slice(1, 3), 16);
+      const g0 = parseInt(bgColor.slice(3, 5), 16);
+      const b0 = parseInt(bgColor.slice(5, 7), 16);
+      for (let i = 0; i < d.length; i += 4) {
+        const dr = Math.abs(d[i] - r0);
+        const dg = Math.abs(d[i+1] - g0);
+        const db = Math.abs(d[i+2] - b0);
+        if (dr + dg + db < bgTolerance * 3) {
+          d[i+3] = 0;
+        }
+      }
+      ctx.putImageData(imgData, 0, 0);
+      setBgRemoval(prev => ({ ...prev, progress: 80 }));
+      const dataUrl = canvas.toDataURL('image/png');
+      const imageTrack = project.tracks.find(t => t.type === 'image') || project.tracks.find(t => t.type === 'video');
+      if (imageTrack) {
+        addClip(imageTrack.id, {
+          type: 'image',
+          name: `${selectedClip.name} (بدون خلفية)`,
+          startTime: currentTime,
+          duration: 5,
+          src: dataUrl,
+          color: '#2563eb',
+        });
+      }
+      setBgRemoval({ status: 'done', progress: 100, result: 'تمت إزالة الخلفية بنجاح وإضافة المقطع' });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setBgRemoval({ status: 'error', progress: 0, error: msg });
+    }
+  };
+
+  // AI Quality Enhancement
+  const [quality, setQuality] = useState<TaskState>({ status: 'idle', progress: 0 });
+  const [enhanceMode, setEnhanceMode] = useState<'cinema' | 'vivid' | 'sharp' | 'night'>('cinema');
+
+  const ENHANCE_PRESETS: Record<string, { label: string; filter: string; icon: string }> = {
+    cinema: { label: 'سينمائي', filter: 'contrast(1.15) saturate(0.9) brightness(0.95) sepia(0.1)', icon: '🎬' },
+    vivid:  { label: 'حيوي',    filter: 'saturate(1.8) contrast(1.1) brightness(1.05)', icon: '🌈' },
+    sharp:  { label: 'حدة',     filter: 'contrast(1.4) brightness(1.05) saturate(1.1)', icon: '🔪' },
+    night:  { label: 'ليلي',    filter: 'brightness(0.7) contrast(1.3) saturate(0.8) hue-rotate(190deg)', icon: '🌙' },
+  };
+
+  const runQualityEnhance = () => {
+    const clip = project.tracks.flatMap(t => t.clips).find(c => c.id === project.tracks[0]?.clips[0]?.id);
+    if (!clip) {
+      setQuality({ status: 'error', progress: 0, error: 'أضف مقطعاً إلى الخط الزمني أولاً' });
+      return;
+    }
+    setQuality({ status: 'processing', progress: 50 });
+    const preset = ENHANCE_PRESETS[enhanceMode];
+    const currentFilters = clip.filters?.filter(f => !Object.values(ENHANCE_PRESETS).some(p => f === p.filter)) || [];
+    updateClip(clip.id, { filters: [...currentFilters, preset.filter] });
+    setTimeout(() => {
+      setQuality({ status: 'done', progress: 100, result: `تم تطبيق تحسين ${preset.label} على المقطع` });
+    }, 500);
   };
 
   const LANGUAGES = [
@@ -527,12 +613,136 @@ export default function AIPanel() {
           )}
         </div>
 
+        {/* Background Removal - Canvas Chroma Key */}
+        <div className="rounded-xl p-3 space-y-2" style={{ background: 'hsl(var(--secondary))', border: '1px solid hsl(var(--border))' }}>
+          <div className="flex items-center gap-2">
+            <div className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: 'hsl(320 70% 50% / 0.2)' }}>
+              <Image size={13} style={{ color: 'hsl(320 70% 60%)' }} />
+            </div>
+            <div>
+              <p className="text-xs font-semibold">إزالة الخلفية</p>
+              <p className="text-[9px] text-[hsl(var(--muted-foreground))]">Chroma Key بالكانفاس</p>
+            </div>
+            {bgRemoval.status !== 'idle' && bgRemoval.status !== 'processing' && (
+              <button onClick={() => setBgRemoval({ status: 'idle', progress: 0 })} className="mr-auto p-0.5">
+                <X size={11} className="text-[hsl(var(--muted-foreground))]" />
+              </button>
+            )}
+          </div>
+          {bgRemoval.status === 'idle' && (
+            <>
+              <div className="flex items-center gap-2">
+                <label className="text-[10px] text-[hsl(var(--muted-foreground))] shrink-0">لون الخلفية:</label>
+                <input
+                  type="color"
+                  value={bgColor}
+                  onChange={e => setBgColor(e.target.value)}
+                  className="w-8 h-6 rounded cursor-pointer border-0 outline-none"
+                  style={{ background: 'none' }}
+                />
+                <span className="text-[10px] font-mono text-[hsl(var(--muted-foreground))]">{bgColor.toUpperCase()}</span>
+              </div>
+              <div className="space-y-1">
+                <div className="flex justify-between text-[10px] text-[hsl(var(--muted-foreground))]">
+                  <span>التحمل</span><span>{bgTolerance}</span>
+                </div>
+                <input type="range" min={10} max={120} value={bgTolerance} onChange={e => setBgTolerance(+e.target.value)} className="w-full h-1" />
+              </div>
+              <button
+                onClick={runBgRemoval}
+                className="w-full py-1.5 rounded-lg text-[11px] font-medium flex items-center justify-center gap-1.5 transition-all"
+                style={{ background: 'linear-gradient(135deg, hsl(320 70% 50%), hsl(300 60% 45%))', color: 'white' }}
+              >
+                <Sparkles size={11} /> إزالة الخلفية
+              </button>
+              <p className="text-[9px] text-[hsl(var(--muted-foreground))]">يعمل مع صور ذات خلفية لون ثابت (شاشة خضراء/زرقاء)</p>
+            </>
+          )}
+          {bgRemoval.status === 'processing' && (
+            <div className="space-y-1.5">
+              <ProgressBar value={bgRemoval.progress} />
+              <div className="flex items-center justify-center gap-1.5 text-[10px]" style={{ color: 'hsl(320 70% 60%)' }}>
+                <Loader2 size={11} className="animate-spin" /> جاري إزالة الخلفية...
+              </div>
+            </div>
+          )}
+          {bgRemoval.status === 'done' && <p className="text-[10px]" style={{ color: '#059669' }}>✓ {bgRemoval.result}</p>}
+          {bgRemoval.status === 'error' && (
+            <div className="flex items-center gap-1 text-[10px] text-red-400">
+              <AlertCircle size={10} /> {bgRemoval.error}
+            </div>
+          )}
+        </div>
+
+        {/* AI Quality Enhancement */}
+        <div className="rounded-xl p-3 space-y-2" style={{ background: 'hsl(var(--secondary))', border: '1px solid hsl(var(--border))' }}>
+          <div className="flex items-center gap-2">
+            <div className="w-7 h-7 rounded-lg flex items-center justify-center" style={{ background: 'hsl(45 90% 50% / 0.2)' }}>
+              <Zap size={13} style={{ color: 'hsl(45 90% 55%)' }} />
+            </div>
+            <div>
+              <p className="text-xs font-semibold">تحسين الجودة</p>
+              <p className="text-[9px] text-[hsl(var(--muted-foreground))]">CSS Filters ذكية</p>
+            </div>
+            {quality.status !== 'idle' && quality.status !== 'processing' && (
+              <button onClick={() => setQuality({ status: 'idle', progress: 0 })} className="mr-auto p-0.5">
+                <X size={11} className="text-[hsl(var(--muted-foreground))]" />
+              </button>
+            )}
+          </div>
+          {quality.status === 'idle' && (
+            <>
+              <div className="grid grid-cols-2 gap-1.5">
+                {Object.entries(ENHANCE_PRESETS).map(([key, p]) => (
+                  <button
+                    key={key}
+                    onClick={() => setEnhanceMode(key as typeof enhanceMode)}
+                    className="py-1.5 px-2 rounded-lg text-[10px] font-medium transition-all text-right flex items-center gap-1"
+                    style={enhanceMode === key ? {
+                      background: 'hsl(45 90% 50% / 0.2)',
+                      border: '1px solid hsl(45 90% 50%)',
+                      color: 'hsl(45 90% 55%)',
+                    } : {
+                      background: 'hsl(var(--muted))',
+                      border: '1px solid transparent',
+                      color: 'hsl(var(--muted-foreground))',
+                    }}
+                  >
+                    <span>{p.icon}</span> {p.label}
+                  </button>
+                ))}
+              </div>
+              <button
+                onClick={runQualityEnhance}
+                className="w-full py-1.5 rounded-lg text-[11px] font-medium flex items-center justify-center gap-1.5 transition-all"
+                style={{ background: 'linear-gradient(135deg, hsl(45 90% 50%), hsl(30 90% 45%))', color: 'white' }}
+              >
+                <Sparkles size={11} /> تطبيق التحسين
+              </button>
+            </>
+          )}
+          {quality.status === 'processing' && (
+            <div className="space-y-1.5">
+              <ProgressBar value={quality.progress} />
+              <div className="flex items-center justify-center gap-1.5 text-[10px]" style={{ color: 'hsl(45 90% 55%)' }}>
+                <Loader2 size={11} className="animate-spin" /> جاري تحسين الجودة...
+              </div>
+            </div>
+          )}
+          {quality.status === 'done' && <p className="text-[10px]" style={{ color: '#059669' }}>✓ {quality.result}</p>}
+          {quality.status === 'error' && (
+            <div className="flex items-center gap-1 text-[10px] text-red-400">
+              <AlertCircle size={10} /> {quality.error}
+            </div>
+          )}
+        </div>
+
         {/* Info note */}
         <div
           className="p-2.5 rounded-lg text-[9px] leading-relaxed"
           style={{ background: 'hsl(var(--primary)/0.05)', border: '1px solid hsl(var(--primary)/0.15)', color: 'hsl(var(--muted-foreground))' }}
         >
-          جميع الأدوات تستخدم خدمات مجانية: Web Speech API للتحدث والاستماع، MyMemory للترجمة، Freesound للموسيقى. لا تحتاج لأي اشتراك.
+          جميع الأدوات مجانية: Web Speech API للتحدث والاستماع، MyMemory للترجمة، Freesound للموسيقى، Canvas API لإزالة الخلفية وتحسين الجودة. لا تحتاج لأي اشتراك.
         </div>
       </div>
     </div>

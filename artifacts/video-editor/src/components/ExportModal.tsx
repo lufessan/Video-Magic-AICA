@@ -1,5 +1,6 @@
 import { useState, useRef, useCallback, type ReactNode } from 'react';
 import { useEditorStore } from '../store/editorStore';
+import { useCompositor } from '../hooks/useCompositor';
 import { X, Download, Video, Music, Image, Loader2, Check, Info } from 'lucide-react';
 
 interface ExportModalProps {
@@ -117,6 +118,11 @@ export default function ExportModal({ onClose }: ExportModalProps) {
   const selectedResObj = RESOLUTIONS.find(r => r.id === selectedRes) || RESOLUTIONS[1];
   const selectedFmtObj = formats.find(f => f.id === selectedFmt);
 
+  const { drawFrame, ensureMediaLoaded } = useCompositor({
+    width: selectedResObj.w,
+    height: selectedResObj.h,
+  });
+
   const downloadBlob = (blob: Blob, filename: string) => {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -130,13 +136,21 @@ export default function ExportModal({ onClose }: ExportModalProps) {
 
   const exportImage = useCallback(async () => {
     setIsExporting(true);
-    setProgress(50);
+    setProgress(20);
     try {
+      await ensureMediaLoaded(project.tracks);
+      setProgress(60);
       const canvas = document.createElement('canvas');
       canvas.width = selectedResObj.w;
       canvas.height = selectedResObj.h;
       const ctx = canvas.getContext('2d')!;
-      buildSceneCanvas(ctx, canvas, project, 0.5, 0);
+
+      const totalClipsCount = project.tracks.reduce((a, t) => a + t.clips.length, 0);
+      if (totalClipsCount > 0) {
+        drawFrame(ctx, project.tracks, 0);
+      } else {
+        buildSceneCanvas(ctx, canvas, project, 0.5, 0);
+      }
 
       const fmt = IMAGE_FORMATS.find(f => f.id === selectedFmt) || IMAGE_FORMATS[0];
       const mimeMap: Record<string, string> = { png: 'image/png', jpeg: 'image/jpeg', webp: 'image/webp' };
@@ -154,7 +168,7 @@ export default function ExportModal({ onClose }: ExportModalProps) {
       setErrorMsg(String(err));
       setIsExporting(false);
     }
-  }, [selectedFmt, selectedResObj, quality, project]);
+  }, [selectedFmt, selectedResObj, quality, project, drawFrame, ensureMediaLoaded]);
 
   const exportAudio = useCallback(() => {
     setIsExporting(true);
@@ -225,12 +239,14 @@ export default function ExportModal({ onClose }: ExportModalProps) {
     }
 
     try {
+      await ensureMediaLoaded(project.tracks);
+      setProgress(5);
+
       const canvas = document.createElement('canvas');
       canvas.width = selectedResObj.w;
       canvas.height = selectedResObj.h;
       const ctx = canvas.getContext('2d')!;
 
-      // Detect best supported mimeType
       let mimeType = fmt.mimeType;
       if (!MediaRecorder.isTypeSupported(mimeType)) {
         const fallbacks = ['video/webm;codecs=vp8', 'video/webm;codecs=vp9', 'video/webm'];
@@ -245,8 +261,7 @@ export default function ExportModal({ onClose }: ExportModalProps) {
       recorder.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
       recorder.onstop = () => {
         const blob = new Blob(chunks, { type: 'video/webm' });
-        // Extension is always .webm since we use MediaRecorder
-        const ext = fmt.id === 'gif' ? 'webm' : fmt.ext === 'mp4' || fmt.ext === 'mov' ? 'webm' : fmt.ext;
+        const ext = fmt.ext === 'mp4' || fmt.ext === 'mov' ? 'webm' : fmt.ext;
         downloadBlob(blob, `${project.name || 'مشروع'}.${ext}`);
         setProgress(100);
         setDone(true);
@@ -262,13 +277,22 @@ export default function ExportModal({ onClose }: ExportModalProps) {
       const duration = Math.max(project.duration * 1000, 2000);
       const startTime = Date.now();
       let frameIdx = 0;
+      const totalClipsCount = project.tracks.reduce((a, t) => a + t.clips.length, 0);
 
       const drawNextFrame = () => {
         if (cancelRef.current) { recorder.stop(); return; }
         const elapsed = Date.now() - startTime;
         const pct = Math.min(elapsed / duration, 1);
-        setProgress(Math.floor(pct * 98));
-        buildSceneCanvas(ctx, canvas, project, pct, frameIdx++);
+        setProgress(5 + Math.floor(pct * 93));
+        const currentTimeSec = pct * project.duration;
+
+        if (totalClipsCount > 0) {
+          drawFrame(ctx, project.tracks, currentTimeSec);
+        } else {
+          buildSceneCanvas(ctx, canvas, project, pct, frameIdx);
+        }
+        frameIdx++;
+
         if (elapsed < duration) {
           setTimeout(drawNextFrame, 1000 / fps);
         } else {
@@ -281,7 +305,7 @@ export default function ExportModal({ onClose }: ExportModalProps) {
       setErrorMsg('خطأ غير متوقع: ' + String(err));
       setIsExporting(false);
     }
-  }, [selectedFmt, selectedResObj, fps, quality, project]);
+  }, [selectedFmt, selectedResObj, fps, quality, project, drawFrame, ensureMediaLoaded]);
 
   const handleExport = () => {
     setDone(false);

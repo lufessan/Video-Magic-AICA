@@ -1,9 +1,10 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useCallback } from 'react';
 import { useEditorStore } from '../store/editorStore';
+import { useCompositor } from '../hooks/useCompositor';
 import {
   Play, Pause, SkipBack, SkipForward, Volume2, VolumeX,
   Maximize2, Minimize2, ZoomIn, ZoomOut, RotateCcw, Scissors,
-  Square, Circle, Triangle, Monitor
+  Monitor
 } from 'lucide-react';
 
 const formatTime = (seconds: number): string => {
@@ -29,7 +30,15 @@ export default function PreviewPanel() {
   const [aspectRatio, setAspectRatio] = useState(16/9);
   const [showAspectMenu, setShowAspectMenu] = useState(false);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const rafRef = useRef<number>(0);
   const playbackStartRef = useRef<number>(0);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const currentTimeRef = useRef(currentTime);
+  currentTimeRef.current = currentTime;
+
+  const COMP_W = 1920;
+  const COMP_H = 1080;
+  const { drawFrame, ensureMediaLoaded } = useCompositor({ width: COMP_W, height: COMP_H });
 
   useEffect(() => {
     if (isPlaying) {
@@ -48,6 +57,27 @@ export default function PreviewPanel() {
     }
     return () => { if (intervalRef.current) clearInterval(intervalRef.current); };
   }, [isPlaying]);
+
+  const renderFrame = useCallback(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    drawFrame(ctx, project.tracks, currentTimeRef.current);
+  }, [drawFrame, project.tracks]);
+
+  useEffect(() => {
+    ensureMediaLoaded(project.tracks);
+  }, [project.tracks, ensureMediaLoaded]);
+
+  useEffect(() => {
+    const loop = () => {
+      renderFrame();
+      rafRef.current = requestAnimationFrame(loop);
+    };
+    rafRef.current = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(rafRef.current);
+  }, [renderFrame]);
 
   const togglePlay = () => {
     if (!isPlaying && totalClips === 0) return;
@@ -84,7 +114,16 @@ export default function PreviewPanel() {
             boxShadow: '0 0 40px rgba(0,0,0,0.8), 0 0 0 1px rgba(255,255,255,0.05)',
           }}
         >
-          {totalClips === 0 ? (
+          {/* Canvas Compositor - always rendered, shows empty state when no clips */}
+          <canvas
+            ref={canvasRef}
+            width={COMP_W}
+            height={COMP_H}
+            className="absolute inset-0 w-full h-full"
+            style={{ objectFit: 'contain', display: totalClips > 0 ? 'block' : 'none' }}
+          />
+
+          {totalClips === 0 && (
             /* Empty State */
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-3">
               <div
@@ -100,7 +139,6 @@ export default function PreviewPanel() {
                 <p className="text-sm font-medium text-white/60">لم يتم إضافة وسائط بعد</p>
                 <p className="text-xs text-white/30 mt-1">اسحب مقاطع الفيديو إلى الخط الزمني</p>
               </div>
-              {/* Animated decoration */}
               <div className="absolute inset-0 pointer-events-none overflow-hidden">
                 {[...Array(6)].map((_, i) => (
                   <div
@@ -116,23 +154,6 @@ export default function PreviewPanel() {
                     }}
                   />
                 ))}
-              </div>
-            </div>
-          ) : (
-            /* Content Placeholder */
-            <div className="absolute inset-0 flex items-center justify-center">
-              <div className="text-center">
-                <div
-                  className="w-12 h-12 rounded-full mx-auto mb-2 flex items-center justify-center"
-                  style={{ background: 'hsl(var(--primary) / 0.2)' }}
-                >
-                  {isPlaying ? (
-                    <Pause size={20} style={{ color: 'hsl(var(--primary))' }} />
-                  ) : (
-                    <Play size={20} style={{ color: 'hsl(var(--primary))' }} />
-                  )}
-                </div>
-                <p className="text-xs text-white/50">{formatTime(currentTime)}</p>
               </div>
             </div>
           )}
