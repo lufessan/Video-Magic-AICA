@@ -1,6 +1,6 @@
 import { useState, useMemo, useCallback } from 'react';
 import { useEditorStore } from '../../store/editorStore';
-import { Plus, Type, AlignRight, AlignCenter, AlignLeft, Bold, Italic, Underline, Search, Flame, ChevronDown } from 'lucide-react';
+import { Plus, Type, AlignRight, AlignCenter, AlignLeft, Bold, Italic, Underline, Search, Flame, ChevronDown, ChevronRight } from 'lucide-react';
 import { TEXT_TEMPLATES_DB, TEXT_TEMPLATE_CATEGORIES, TextTemplate } from '../../data/textTemplatesDatabase';
 import { ARABIC_FONTS, ENGLISH_FONTS, loadGoogleFont, FontItem } from '../../data/fontsDatabase';
 
@@ -135,8 +135,23 @@ export default function TextPanel() {
     if (templateSearch.trim()) list = list.filter(t =>
       t.name.includes(templateSearch) || t.text.includes(templateSearch) || t.category.includes(templateSearch)
     );
-    return list.slice(0, 100);
+    return list; // NO LIMIT - show all
   }, [templateCat, templateSearch]);
+
+  const templatesByCategory = useMemo(() => {
+    if (templateCat !== 'الكل' || templateSearch.trim()) return null;
+    const groups: Record<string, TextTemplate[]> = {};
+    TEXT_TEMPLATES_DB.forEach(t => {
+      if (!groups[t.category]) groups[t.category] = [];
+      groups[t.category].push(t);
+    });
+    return groups;
+  }, [templateCat, templateSearch]);
+
+  const [openTemplateCats, setOpenTemplateCats] = useState<Record<string, boolean>>({ 'عنوان': true });
+  const toggleTemplateCat = useCallback((cat: string) => {
+    setOpenTemplateCats(prev => ({ ...prev, [cat]: !prev[cat] }));
+  }, []);
 
   const addTextClip = (tmpl?: TextTemplate) => {
     let track = project.tracks.find(t => t.type === 'text');
@@ -320,43 +335,111 @@ export default function TextPanel() {
               ))}
             </div>
 
-            {/* Templates Grid */}
-            <div className="grid grid-cols-2 gap-2">
-              {filteredTemplates.map(t => (
-                <div key={t.id} className="group relative rounded-lg p-2 cursor-pointer transition-all hover:scale-[1.02]"
-                  style={{ background: 'hsl(var(--secondary))', border: '1px solid hsl(var(--border))' }}>
-                  {t.isTrending && (
-                    <div className="absolute top-1 right-1"><Flame size={8} style={{ color: '#f43f5e' }} /></div>
-                  )}
-                  {t.isNew && (
-                    <div className="absolute top-1 left-1 px-1 rounded text-[6px] font-bold" style={{ background: '#22c55e', color: '#fff' }}>جديد</div>
-                  )}
-                  <div className="h-8 rounded overflow-hidden flex items-center justify-center mb-1.5"
-                    style={{ background: t.background || 'hsl(var(--muted))' }}>
-                    <span style={{
-                      color: t.fontColor, fontSize: Math.min(t.fontSize * 0.28, 13) + 'px',
-                      fontWeight: t.fontWeight, fontFamily: t.fontFamily,
-                      textShadow: t.textShadow, letterSpacing: t.letterSpacing,
-                    }}>
-                      {t.text.slice(0, 20)}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-[9px] truncate flex-1" style={{ color: 'hsl(var(--muted-foreground))' }}>{t.name}</span>
-                    <button onClick={() => addTextClip(t)}
-                      className="opacity-0 group-hover:opacity-100 p-0.5 rounded transition-all flex-shrink-0 ml-1"
-                      style={{ background: 'hsl(var(--primary))', color: 'white' }}>
-                      <Plus size={9} />
-                    </button>
-                  </div>
+            {/* Templates: accordion when "الكل", flat grid when filtered */}
+            {templatesByCategory ? (
+              /* ── Accordion mode ── */
+              <div className="space-y-0.5">
+                {/* Trending quick section */}
+                {(() => {
+                  const trending = TEXT_TEMPLATES_DB.filter(t => t.isTrending);
+                  const isOpen = openTemplateCats['🔥 الأكثر تداولاً'];
+                  return (
+                    <div className="mb-1">
+                      <button onClick={() => toggleTemplateCat('🔥 الأكثر تداولاً')}
+                        className="w-full flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-[10px] font-semibold transition-all"
+                        style={{ background: isOpen ? '#f43f5e18' : 'hsl(var(--secondary))', color: isOpen ? '#f43f5e' : 'hsl(var(--foreground))', border: isOpen ? '1px solid #f43f5e30' : '1px solid transparent' }}>
+                        <span style={{ display: 'inline-flex', transform: isOpen ? 'rotate(90deg)' : 'rotate(0deg)', transition: 'transform 0.2s' }}>
+                          <ChevronRight size={11} />
+                        </span>
+                        <span className="flex-1 text-right">🔥 الأكثر تداولاً</span>
+                        <span className="text-[9px] px-1.5 py-0.5 rounded-full" style={{ background: isOpen ? '#f43f5e30' : 'hsl(var(--muted))', color: isOpen ? '#f43f5e' : 'hsl(var(--muted-foreground))' }}>{trending.length}</span>
+                      </button>
+                      {isOpen && (
+                        <div className="grid grid-cols-2 gap-1.5 pt-1.5 pb-2 px-1">
+                          {trending.map(t => (
+                            <div key={t.id} className="group relative rounded-lg p-2 cursor-pointer transition-all hover:scale-[1.02]"
+                              style={{ background: 'hsl(var(--secondary))', border: '1px solid hsl(var(--border))' }}>
+                              <div className="h-8 rounded overflow-hidden flex items-center justify-center mb-1.5" style={{ background: t.background || 'hsl(var(--muted))' }}>
+                                <span style={{ color: t.fontColor, fontSize: Math.min(t.fontSize * 0.28, 13) + 'px', fontWeight: t.fontWeight, fontFamily: t.fontFamily, textShadow: t.textShadow }}>{t.text.slice(0, 20)}</span>
+                              </div>
+                              <div className="flex items-center justify-between">
+                                <span className="text-[9px] truncate flex-1" style={{ color: 'hsl(var(--muted-foreground))' }}>{t.name}</span>
+                                <button onClick={() => addTextClip(t)} className="opacity-0 group-hover:opacity-100 p-0.5 rounded transition-all flex-shrink-0 ml-1" style={{ background: 'hsl(var(--primary))', color: 'white' }}>
+                                  <Plus size={9} />
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+                {/* Per-category accordion */}
+                {Object.entries(templatesByCategory).map(([cat, items]) => {
+                  const isOpen = openTemplateCats[cat];
+                  return (
+                    <div key={cat} className="mb-0.5">
+                      <button onClick={() => toggleTemplateCat(cat)}
+                        className="w-full flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-[10px] font-semibold transition-all"
+                        style={{ background: isOpen ? 'hsl(var(--primary) / 0.1)' : 'hsl(var(--secondary))', color: isOpen ? 'hsl(var(--primary))' : 'hsl(var(--foreground))', border: isOpen ? '1px solid hsl(var(--primary) / 0.3)' : '1px solid transparent' }}>
+                        <span style={{ display: 'inline-flex', transform: isOpen ? 'rotate(90deg)' : 'rotate(0deg)', transition: 'transform 0.2s' }}>
+                          <ChevronRight size={11} />
+                        </span>
+                        <span className="flex-1 text-right">{cat}</span>
+                        <span className="text-[9px] px-1.5 py-0.5 rounded-full" style={{ background: isOpen ? 'hsl(var(--primary) / 0.2)' : 'hsl(var(--muted))', color: isOpen ? 'hsl(var(--primary))' : 'hsl(var(--muted-foreground))' }}>{items.length}</span>
+                      </button>
+                      {isOpen && (
+                        <div className="grid grid-cols-2 gap-1.5 pt-1.5 pb-2 px-1">
+                          {items.map(t => (
+                            <div key={t.id} className="group relative rounded-lg p-2 cursor-pointer transition-all hover:scale-[1.02]"
+                              style={{ background: 'hsl(var(--secondary))', border: '1px solid hsl(var(--border))' }}>
+                              {t.isTrending && <div className="absolute top-1 right-1"><Flame size={8} style={{ color: '#f43f5e' }} /></div>}
+                              {t.isNew && <div className="absolute top-1 left-1 px-1 rounded text-[6px] font-bold" style={{ background: '#22c55e', color: '#fff' }}>جديد</div>}
+                              <div className="h-8 rounded overflow-hidden flex items-center justify-center mb-1.5" style={{ background: t.background || 'hsl(var(--muted))' }}>
+                                <span style={{ color: t.fontColor, fontSize: Math.min(t.fontSize * 0.28, 13) + 'px', fontWeight: t.fontWeight, fontFamily: t.fontFamily, textShadow: t.textShadow, letterSpacing: t.letterSpacing }}>{t.text.slice(0, 20)}</span>
+                              </div>
+                              <div className="flex items-center justify-between">
+                                <span className="text-[9px] truncate flex-1" style={{ color: 'hsl(var(--muted-foreground))' }}>{t.name}</span>
+                                <button onClick={() => addTextClip(t)} className="opacity-0 group-hover:opacity-100 p-0.5 rounded transition-all flex-shrink-0 ml-1" style={{ background: 'hsl(var(--primary))', color: 'white' }}>
+                                  <Plus size={9} />
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              /* ── Flat grid for filtered view ── */
+              <>
+                <div className="grid grid-cols-2 gap-2">
+                  {filteredTemplates.map(t => (
+                    <div key={t.id} className="group relative rounded-lg p-2 cursor-pointer transition-all hover:scale-[1.02]"
+                      style={{ background: 'hsl(var(--secondary))', border: '1px solid hsl(var(--border))' }}>
+                      {t.isTrending && <div className="absolute top-1 right-1"><Flame size={8} style={{ color: '#f43f5e' }} /></div>}
+                      {t.isNew && <div className="absolute top-1 left-1 px-1 rounded text-[6px] font-bold" style={{ background: '#22c55e', color: '#fff' }}>جديد</div>}
+                      <div className="h-8 rounded overflow-hidden flex items-center justify-center mb-1.5" style={{ background: t.background || 'hsl(var(--muted))' }}>
+                        <span style={{ color: t.fontColor, fontSize: Math.min(t.fontSize * 0.28, 13) + 'px', fontWeight: t.fontWeight, fontFamily: t.fontFamily, textShadow: t.textShadow, letterSpacing: t.letterSpacing }}>{t.text.slice(0, 20)}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-[9px] truncate flex-1" style={{ color: 'hsl(var(--muted-foreground))' }}>{t.name}</span>
+                        <button onClick={() => addTextClip(t)} className="opacity-0 group-hover:opacity-100 p-0.5 rounded transition-all flex-shrink-0 ml-1" style={{ background: 'hsl(var(--primary))', color: 'white' }}>
+                          <Plus size={9} />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
-
-            {filteredTemplates.length === 0 && (
-              <div className="flex items-center justify-center h-16 text-xs opacity-50">لا توجد قوالب</div>
+                {filteredTemplates.length === 0 && (
+                  <div className="flex items-center justify-center h-16 text-xs opacity-50">لا توجد قوالب</div>
+                )}
+              </>
             )}
-            <p className="text-[9px] text-center mt-2 opacity-40">{filteredTemplates.length} قالب</p>
+            <p className="text-[9px] text-center mt-2 opacity-40">{filteredTemplates.length} قالب من {TEXT_TEMPLATES_DB.length}</p>
           </div>
         )}
       </div>
