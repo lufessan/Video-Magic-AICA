@@ -33,9 +33,11 @@ interface ContextMenuProps {
   onMuteAudio: () => void;
   onMoveUp: () => void;
   onMoveDown: () => void;
+  onReverse: () => void;
+  onMergeWithNext: (() => void) | null;
 }
 
-function ContextMenu({ x, y, clip, onClose, onRemove, onSplit, onDuplicate, onMuteAudio, onMoveUp, onMoveDown }: ContextMenuProps) {
+function ContextMenu({ x, y, clip, onClose, onRemove, onSplit, onDuplicate, onMuteAudio, onMoveUp, onMoveDown, onReverse, onMergeWithNext }: ContextMenuProps) {
   useEffect(() => {
     const handler = () => onClose();
     window.addEventListener('click', handler);
@@ -49,6 +51,8 @@ function ContextMenu({ x, y, clip, onClose, onRemove, onSplit, onDuplicate, onMu
   const items = [
     { icon: <Scissors size={11} />, label: 'قص من هنا', onClick: onSplit },
     { icon: <Copy size={11} />, label: 'تكرار المقطع', onClick: onDuplicate },
+    { icon: <SplitSquareHorizontal size={11} />, label: clip.reversed ? 'إلغاء العكس' : 'عكس المقطع', onClick: onReverse, color: '#a78bfa' },
+    ...(onMergeWithNext ? [{ icon: <SplitSquareHorizontal size={11} />, label: 'دمج مع التالي', onClick: onMergeWithNext, color: '#34d399' }] : []),
     { icon: <SplitSquareHorizontal size={11} />, label: 'نقل لأعلى', onClick: onMoveUp },
     { icon: <SplitSquareHorizontal size={11} />, label: 'نقل لأسفل', onClick: onMoveDown },
     ...(clip.type === 'video' ? [{ icon: <VolumeOff size={11} />, label: 'إزالة الصوت', onClick: onMuteAudio, color: '#f59e0b' }] : []),
@@ -227,8 +231,9 @@ function ClipBlock({ clip, pixelsPerSecond, isSelected, onSelect, onRemove, onSp
 export default function Timeline() {
   const {
     project, currentTime, setCurrentTime, zoom, setZoom,
-    addTrack, removeTrack, toggleTrackMute, toggleTrackLock,
+    addTrack, removeTrack, reorderTrack, toggleTrackMute, toggleTrackLock,
     selectedClipId, setSelectedClip, removeClip, splitClip, updateClip, addClip,
+    reverseClip, mergeClips,
   } = useEditorStore();
 
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -265,13 +270,7 @@ export default function Timeline() {
   };
 
   const handleMoveTrack = (trackId: string, direction: 'up' | 'down') => {
-    // Reorder tracks in the project
-    const idx = project.tracks.findIndex(t => t.id === trackId);
-    if (idx === -1) return;
-    const newIdx = direction === 'up' ? idx - 1 : idx + 1;
-    if (newIdx < 0 || newIdx >= project.tracks.length) return;
-    // We don't have a direct reorderTrack action, but we can use updateClip as a workaround
-    // For now just show a toast
+    reorderTrack(trackId, direction);
   };
 
   const handleMuteAudio = (clipId: string) => {
@@ -452,20 +451,29 @@ export default function Timeline() {
       </div>
 
       {/* Context Menu */}
-      {contextMenu && (
-        <ContextMenu
-          x={contextMenu.x}
-          y={contextMenu.y}
-          clip={contextMenu.clip}
-          onClose={() => setContextMenu(null)}
-          onRemove={() => removeClip(contextMenu.clip.id)}
-          onSplit={() => splitClip(contextMenu.clip.id, currentTime)}
-          onDuplicate={() => handleDuplicate(contextMenu.clip, contextMenu.trackId)}
-          onMuteAudio={() => handleMuteAudio(contextMenu.clip.id)}
-          onMoveUp={() => handleMoveTrack(contextMenu.trackId, 'up')}
-          onMoveDown={() => handleMoveTrack(contextMenu.trackId, 'down')}
-        />
-      )}
+      {contextMenu && (() => {
+        // Find next clip on same track for merge
+        const trackClips = project.tracks.find(t => t.id === contextMenu.trackId)?.clips ?? [];
+        const sortedClips = [...trackClips].sort((a, b) => a.startTime - b.startTime);
+        const idx = sortedClips.findIndex(c => c.id === contextMenu.clip.id);
+        const nextClip = idx >= 0 && idx < sortedClips.length - 1 ? sortedClips[idx + 1] : null;
+        return (
+          <ContextMenu
+            x={contextMenu.x}
+            y={contextMenu.y}
+            clip={contextMenu.clip}
+            onClose={() => setContextMenu(null)}
+            onRemove={() => { removeClip(contextMenu.clip.id); setContextMenu(null); }}
+            onSplit={() => { splitClip(contextMenu.clip.id, currentTime); setContextMenu(null); }}
+            onDuplicate={() => { handleDuplicate(contextMenu.clip, contextMenu.trackId); setContextMenu(null); }}
+            onMuteAudio={() => { handleMuteAudio(contextMenu.clip.id); setContextMenu(null); }}
+            onMoveUp={() => { handleMoveTrack(contextMenu.trackId, 'up'); setContextMenu(null); }}
+            onMoveDown={() => { handleMoveTrack(contextMenu.trackId, 'down'); setContextMenu(null); }}
+            onReverse={() => { reverseClip(contextMenu.clip.id); setContextMenu(null); }}
+            onMergeWithNext={nextClip ? () => { mergeClips(contextMenu.clip.id, nextClip.id); setContextMenu(null); } : null}
+          />
+        );
+      })()}
     </div>
   );
 }

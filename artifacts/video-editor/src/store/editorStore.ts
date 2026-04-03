@@ -31,6 +31,7 @@ interface EditorState {
   
   addTrack: (type: TrackType) => void;
   removeTrack: (trackId: string) => void;
+  reorderTrack: (trackId: string, direction: 'up' | 'down') => void;
   toggleTrackMute: (trackId: string) => void;
   toggleTrackLock: (trackId: string) => void;
   
@@ -38,6 +39,8 @@ interface EditorState {
   removeClip: (clipId: string) => void;
   updateClip: (clipId: string, updates: Partial<Clip>) => void;
   splitClip: (clipId: string, atTime: number) => void;
+  reverseClip: (clipId: string) => void;
+  mergeClips: (clipId1: string, clipId2: string) => void;
   
   addMediaItem: (item: MediaItem) => void;
   
@@ -166,6 +169,16 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     return withHistory(state, nextProject);
   }),
 
+  reorderTrack: (trackId, direction) => set((state) => {
+    const tracks = [...state.project.tracks];
+    const idx = tracks.findIndex(t => t.id === trackId);
+    if (idx === -1) return {};
+    const newIdx = direction === 'up' ? idx - 1 : idx + 1;
+    if (newIdx < 0 || newIdx >= tracks.length) return {};
+    [tracks[idx], tracks[newIdx]] = [tracks[newIdx], tracks[idx]];
+    return withHistory(state, { ...state.project, tracks });
+  }),
+
   toggleTrackMute: (trackId) => set((state) => ({
     project: {
       ...state.project,
@@ -256,6 +269,39 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       ),
     };
     return withHistory(state, nextProject);
+  }),
+
+  reverseClip: (clipId) => set((state) => {
+    const nextProject = {
+      ...state.project,
+      tracks: state.project.tracks.map(t => ({
+        ...t,
+        clips: t.clips.map(c => c.id === clipId ? { ...c, reversed: !c.reversed } : c),
+      })),
+    };
+    return withHistory(state, nextProject);
+  }),
+
+  mergeClips: (clipId1, clipId2) => set((state) => {
+    let merged = false;
+    const tracks = state.project.tracks.map(track => {
+      const c1 = track.clips.find(c => c.id === clipId1);
+      const c2 = track.clips.find(c => c.id === clipId2);
+      if (!c1 || !c2) return track;
+      // Order by startTime
+      const [first, second] = c1.startTime <= c2.startTime ? [c1, c2] : [c2, c1];
+      const mergedClip: Clip = {
+        ...first,
+        duration: second.startTime + second.duration - first.startTime,
+      };
+      merged = true;
+      return {
+        ...track,
+        clips: track.clips.filter(c => c.id !== clipId1 && c.id !== clipId2).concat([mergedClip]),
+      };
+    });
+    if (!merged) return state;
+    return withHistory(state, { ...state.project, tracks });
   }),
 
   addMediaItem: (item) => set((state) => ({

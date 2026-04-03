@@ -77,7 +77,12 @@ export default function SoundsPanel() {
       }
 
       if (sounds.length === 0) {
-        setError('لم يتم العثور على أصوات. جرّب كلمة مختلفة.');
+        const msgField = (data as { message?: string }).message;
+        if (msgField && msgField.includes('not configured')) {
+          setError('مفتاح Pixabay API غير مضبوط. أضف PIXABAY_API_KEY في إعدادات البيئة للبحث عن المقاطع الصوتية.');
+        } else {
+          setError('لم يتم العثور على أصوات. جرّب كلمة مختلفة.');
+        }
       }
       setResults(sounds);
     } catch (err) {

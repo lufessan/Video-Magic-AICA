@@ -123,7 +123,7 @@ router.get('/freesound/search', async (req, res): Promise<void> => {
   }
 });
 
-// Pixabay Sound Effects search (free, no key required for basic use)
+// Pixabay Sound Effects search (requires PIXABAY_API_KEY)
 router.get('/pixabay/sounds', async (req, res): Promise<void> => {
   const { q, page = '1', per_page = '20' } = req.query;
   if (!q || typeof q !== 'string') {
@@ -131,23 +131,21 @@ router.get('/pixabay/sounds', async (req, res): Promise<void> => {
     return;
   }
 
-  try {
-    const apiKey = process.env.PIXABAY_API_KEY || '';
-    // Pixabay API (free tier allows searching without key for basic use, but key gives more results)
-    let url: string;
-    if (apiKey) {
-      url = `https://pixabay.com/api/sounds/?key=${apiKey}&q=${encodeURIComponent(q)}&page=${page}&per_page=${per_page}`;
-    } else {
-      // Use open CDN search as fallback - search freesound public tracks instead
-      url = `https://freesound.org/apiv2/search/text/?query=${encodeURIComponent(q)}&fields=id,name,previews,duration&format=json&page_size=${per_page}`;
-    }
+  const apiKey = process.env.PIXABAY_API_KEY || '';
+  if (!apiKey) {
+    // Return empty results with a clear message instead of making unauthorized requests
+    res.json({ hits: [], total: 0, totalHits: 0, message: 'PIXABAY_API_KEY not configured' });
+    return;
+  }
 
+  try {
+    const url = `https://pixabay.com/api/sounds/?key=${apiKey}&q=${encodeURIComponent(q)}&page=${page}&per_page=${per_page}`;
     const resp = await fetch(url, {
       headers: { Accept: 'application/json' },
     });
 
     if (!resp.ok) {
-      res.status(502).json({ error: `API returned ${resp.status}` });
+      res.status(502).json({ error: `Pixabay API returned ${resp.status}` });
       return;
     }
     const data = await resp.json() as unknown;

@@ -23,6 +23,9 @@ export interface Clip {
   width?: number;
   height?: number;
   audioMuted?: boolean;
+  reversed?: boolean;
+  url?: string;
+  trimStart?: number;
 }
 
 export interface Track {

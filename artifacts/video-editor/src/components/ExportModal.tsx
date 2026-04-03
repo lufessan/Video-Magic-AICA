@@ -171,60 +171,91 @@ export default function ExportModal({ onClose }: ExportModalProps) {
     }
   }, [selectedFmt, selectedResObj, quality, project, drawFrame, ensureMediaLoaded]);
 
-  const exportAudio = useCallback(() => {
+  const exportAudio = useCallback(async () => {
     setIsExporting(true);
     setProgress(0);
+    setErrorMsg('');
     cancelRef.current = false;
 
-    let prog = 0;
-    const iv = setInterval(() => {
-      if (cancelRef.current) { clearInterval(iv); setIsExporting(false); return; }
-      prog += 5;
-      setProgress(Math.min(prog, 95));
+    try {
+      // Collect all audio clips from timeline
+      const audioClips = project.tracks.flatMap(t =>
+        t.clips.filter(c => (c.type === 'audio' || c.type === 'video') && c.url && !c.audioMuted)
+      );
 
-      if (prog >= 95) {
-        clearInterval(iv);
+      if (audioClips.length === 0) {
+        setErrorMsg('لا توجد مقاطع صوتية في المشروع. أضف مقاطع صوت أو فيديو أولاً.');
+        setIsExporting(false);
+        return;
+      }
+
+      const sampleRate = 44100;
+      const durationSec = Math.max(project.duration, 1);
+      const offlineCtx = new OfflineAudioContext(2, Math.ceil(sampleRate * durationSec), sampleRate);
+
+      setProgress(20);
+
+      // Load and schedule each audio clip
+      const loadPromises = audioClips.map(async (clip) => {
         try {
-          const fmt = AUDIO_FORMATS.find(f => f.id === selectedFmt) || AUDIO_FORMATS[0];
-          // Generate WAV data (the only truly supported lossless format without libraries)
-          const sampleRate = 44100;
-          const durationSec = Math.max(project.duration, 1);
-          const numChannels = 2;
-          const numSamples = sampleRate * durationSec * numChannels;
-          const buffer = new ArrayBuffer(44 + numSamples * 2);
-          const view = new DataView(buffer);
-          const ws = (o: number, s: string) => { for (let i = 0; i < s.length; i++) view.setUint8(o + i, s.charCodeAt(i)); };
-          ws(0, 'RIFF');
-          view.setUint32(4, 36 + numSamples * 2, true);
-          ws(8, 'WAVE');
-          ws(12, 'fmt ');
-          view.setUint32(16, 16, true);
-          view.setUint16(20, 1, true); // PCM
-          view.setUint16(22, numChannels, true);
-          view.setUint32(24, sampleRate, true);
-          view.setUint32(28, sampleRate * numChannels * 2, true);
-          view.setUint16(32, numChannels * 2, true);
-          view.setUint16(34, 16, true);
-          ws(36, 'data');
-          view.setUint32(40, numSamples * 2, true);
-          // Fill with silence (real audio would come from actual tracks)
+          const resp = await fetch(clip.url!);
+          const arrayBuf = await resp.arrayBuffer();
+          const audioBuf = await offlineCtx.decodeAudioData(arrayBuf);
+          const src = offlineCtx.createBufferSource();
+          src.buffer = audioBuf;
+          src.connect(offlineCtx.destination);
+          const offset = clip.trimStart ?? 0;
+          const dur = Math.min(clip.duration, audioBuf.duration - offset);
+          src.start(clip.startTime, offset, dur);
+        } catch {
+          // Skip unloadable clips silently
+        }
+      });
 
-          const mimeMap: Record<string, string> = { wav: 'audio/wav', ogg: 'audio/ogg' };
-          const mime = mimeMap[fmt.id] || 'audio/wav';
-          // For OGG, we still export WAV (true OGG encoding requires AudioWorklet/WASM)
-          const blob = new Blob([buffer], { type: mime });
-          const ext = fmt.supported ? fmt.ext : 'wav';
-          downloadBlob(blob, `${project.name || 'مشروع'}.${ext}`);
-          setProgress(100);
-          setDone(true);
-          setIsExporting(false);
-        } catch (err) {
-          setErrorMsg(String(err));
-          setIsExporting(false);
+      setProgress(50);
+      await Promise.all(loadPromises);
+
+      if (cancelRef.current) { setIsExporting(false); return; }
+      setProgress(70);
+
+      const renderedBuffer = await offlineCtx.startRendering();
+      setProgress(85);
+
+      // Encode to WAV
+      const numChannels = renderedBuffer.numberOfChannels;
+      const numFrames = renderedBuffer.length;
+      const bitsPerSample = 16;
+      const byteRate = sampleRate * numChannels * bitsPerSample / 8;
+      const blockAlign = numChannels * bitsPerSample / 8;
+      const dataSize = numFrames * blockAlign;
+      const buf = new ArrayBuffer(44 + dataSize);
+      const view = new DataView(buf);
+      const ws = (o: number, s: string) => { for (let i = 0; i < s.length; i++) view.setUint8(o + i, s.charCodeAt(i)); };
+      ws(0, 'RIFF'); view.setUint32(4, 36 + dataSize, true); ws(8, 'WAVE');
+      ws(12, 'fmt '); view.setUint32(16, 16, true); view.setUint16(20, 1, true);
+      view.setUint16(22, numChannels, true); view.setUint32(24, sampleRate, true);
+      view.setUint32(28, byteRate, true); view.setUint16(32, blockAlign, true);
+      view.setUint16(34, bitsPerSample, true); ws(36, 'data'); view.setUint32(40, dataSize, true);
+
+      let offset = 44;
+      for (let i = 0; i < numFrames; i++) {
+        for (let ch = 0; ch < numChannels; ch++) {
+          const sample = Math.max(-1, Math.min(1, renderedBuffer.getChannelData(ch)[i]));
+          view.setInt16(offset, sample < 0 ? sample * 0x8000 : sample * 0x7FFF, true);
+          offset += 2;
         }
       }
-    }, 80);
-  }, [selectedFmt, project]);
+
+      const blob = new Blob([buf], { type: 'audio/wav' });
+      downloadBlob(blob, `${project.name || 'مشروع'}.wav`);
+      setProgress(100);
+      setDone(true);
+    } catch (err) {
+      setErrorMsg('فشل تصدير الصوت: ' + String(err));
+    } finally {
+      setIsExporting(false);
+    }
+  }, [project]);
 
   const exportVideo = useCallback(async () => {
     setIsExporting(true);
@@ -300,11 +331,18 @@ export default function ExportModal({ onClose }: ExportModalProps) {
         const needsConvert = ['mp4', 'mov', 'mkv'].includes(fmt.ext);
         if (needsConvert) {
           setProgress(95);
+          let succeeded = false;
           try {
             const convertedBlob = await convertWithFFmpeg(webmBlob, fmt.ext);
             downloadBlob(convertedBlob, `${project.name || 'مشروع'}.${fmt.ext}`);
+            succeeded = true;
           } catch {
+            // fall through to webm fallback
+          }
+          if (!succeeded) {
+            // Fallback: always use .webm extension to avoid invalid files
             downloadBlob(webmBlob, `${project.name || 'مشروع'}.webm`);
+            setErrorMsg('تعذّر تحويل الملف إلى ' + fmt.ext.toUpperCase() + ' — تم تنزيله بصيغة WebM');
           }
         } else {
           downloadBlob(webmBlob, `${project.name || 'مشروع'}.${fmt.ext}`);
