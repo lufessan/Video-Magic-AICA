@@ -1,343 +1,271 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import { useEditorStore } from '../../store/editorStore';
-import ItemPreviewDrawer, { PreviewItem } from '../ItemPreviewDrawer';
-import { Sparkles, Layers, Check, Zap } from 'lucide-react';
+import { EFFECTS, TRANSITIONS, FILTERS, EFFECT_CATEGORIES, TRANSITION_CATEGORIES, FILTER_CATEGORIES, EffectItem, TransitionItem, FilterItem } from '../../data/effectsData';
+import { Search, Sparkles, ArrowRight, Sliders, Flame } from 'lucide-react';
 
-const EFFECT_TO_CSS_FILTER: Record<string, string> = {
-  blur: 'blur(4px)',
-  glow: 'brightness(1.3) saturate(1.8) contrast(1.1)',
-  vignette: 'brightness(0.85) contrast(1.2)',
-  sharpen: 'contrast(1.5) brightness(1.05)',
-  'lens-flare': 'brightness(1.4) saturate(1.5)',
-  shake: '',
-  zoom: '',
-  spin: '',
-  bounce: '',
-  float: '',
-  glitch: 'saturate(2) hue-rotate(15deg) contrast(1.4)',
-  vhs: 'saturate(0.7) contrast(1.3) brightness(0.9) sepia(0.3)',
-  film: 'grayscale(0.3) contrast(1.2) brightness(0.95) sepia(0.2)',
-  'rgb-split': 'saturate(1.8) hue-rotate(5deg)',
-  scanlines: 'contrast(1.1) brightness(0.9)',
-  hologram: 'hue-rotate(180deg) saturate(2) brightness(1.2)',
-  rain: '',
-  snow: '',
-  fire: 'saturate(2) brightness(1.1) sepia(0.3)',
-  particles: 'brightness(1.1) saturate(1.3)',
-  'light-leak': 'brightness(1.3) saturate(1.4) sepia(0.2)',
-  mosaic: 'blur(2px) contrast(1.5)',
-  mirror: '',
-  'tilt-shift': 'blur(1px) saturate(1.4) contrast(1.1)',
-};
+type TabType = 'effects' | 'transitions' | 'filters';
 
-// CSS thumbnail generators for each effect
-const EFFECT_THUMB_STYLE = (effect: EffectDef) => ({
-  background: effect.thumbBg || 'linear-gradient(135deg, #4c1d95, #1e1b4b)',
-  animation: effect.animation,
-  filter: effect.cssFilter,
-});
-
-interface EffectDef {
-  id: string;
-  name: string;
-  icon: string;
-  category: string;
-  description: string;
-  thumbBg?: string;
-  animation?: string;
-  cssFilter?: string;
-  color?: string;
+function EffectThumb({ item, isApplied }: { item: EffectItem | FilterItem; isApplied: boolean }) {
+  return (
+    <div
+      className="w-full aspect-square rounded-lg flex flex-col items-center justify-center gap-1 relative overflow-hidden transition-all"
+      style={{
+        background: item.thumbGradient,
+        boxShadow: isApplied ? `0 0 10px ${item.color}80` : undefined,
+      }}
+    >
+      <span className="text-2xl leading-none select-none" role="img">{item.icon}</span>
+      {(item as EffectItem).isTrending && (
+        <div className="absolute top-0.5 right-0.5 text-[7px] font-bold px-1 rounded-sm" style={{ background: '#f43f5e', color: '#fff' }}>
+          🔥
+        </div>
+      )}
+      {(item as EffectItem).isNew && (
+        <div className="absolute top-0.5 left-0.5 text-[7px] font-bold px-1 rounded-sm" style={{ background: '#22c55e', color: '#fff' }}>
+          جديد
+        </div>
+      )}
+      {isApplied && (
+        <div className="absolute inset-0 flex items-center justify-center rounded-lg" style={{ background: `${item.color}30`, border: `2px solid ${item.color}` }}>
+          <div className="w-4 h-4 rounded-full flex items-center justify-center" style={{ background: item.color }}>
+            <svg viewBox="0 0 12 12" fill="none" className="w-2.5 h-2.5"><path d="M2 6l3 3 5-5" stroke="white" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/></svg>
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }
 
-const EFFECTS: EffectDef[] = [
-  // بصري
-  { id: 'blur', name: 'ضبابية', icon: '🌫️', category: 'بصري', description: 'تأثير ضبابية ناعم على المقطع', thumbBg: 'linear-gradient(135deg,#1e3a5f,#0d1b2a)', animation: 'effect-blur 2s ease-in-out infinite', color: '#3b82f6' },
-  { id: 'glow', name: 'توهج', icon: '✨', category: 'بصري', description: 'توهج نيون متوهج حول الكليب', thumbBg: 'linear-gradient(135deg,#2e1065,#0c0032)', animation: 'effect-glow 1.5s ease-in-out infinite', color: '#a855f7' },
-  { id: 'vignette', name: 'حواف داكنة', icon: '⚫', category: 'بصري', description: 'تأثير تعتيم الحواف', thumbBg: 'linear-gradient(135deg,#1f1f1f,#000)', animation: 'effect-vignette 2s ease-in-out infinite', color: '#374151' },
-  { id: 'sharpen', name: 'حدة', icon: '🔪', category: 'بصري', description: 'زيادة حدة تفاصيل الصورة', thumbBg: 'linear-gradient(135deg,#1a3a2e,#0d2018)', cssFilter: 'contrast(1.3) brightness(1.05)', color: '#10b981' },
-  { id: 'lens-flare', name: 'انعكاس عدسة', icon: '💥', category: 'بصري', description: 'انعكاس ضوء العدسة الاحترافي', thumbBg: 'linear-gradient(135deg,#1a1a00,#3d3d00)', animation: 'effect-lens-flare 2.5s ease-in-out infinite', color: '#eab308' },
-  // حركي
-  { id: 'shake', name: 'اهتزاز', icon: '📳', category: 'حركي', description: 'اهتزاز الكاميرا الديناميكي', thumbBg: 'linear-gradient(135deg,#1e1b4b,#312e81)', animation: 'effect-shake 0.4s ease-in-out infinite', color: '#6366f1' },
-  { id: 'zoom', name: 'تكبير', icon: '🔍', category: 'حركي', description: 'تأثير تكبير تدريجي وانسيابي', thumbBg: 'linear-gradient(135deg,#1c1917,#292524)', animation: 'effect-zoom 2s ease-in-out infinite', color: '#a16207' },
-  { id: 'spin', name: 'دوران', icon: '🔄', category: 'حركي', description: 'دوران كامل حول المحور المركزي', thumbBg: 'linear-gradient(135deg,#042f2e,#134e4a)', animation: 'effect-spin 3s linear infinite', color: '#0d9488' },
-  { id: 'bounce', name: 'ارتداد', icon: '⬆️', category: 'حركي', description: 'حركة ارتدادية مرنة وحيوية', thumbBg: 'linear-gradient(135deg,#1a1700,#2e2800)', animation: 'effect-bounce 1s ease-in-out infinite', color: '#ca8a04' },
-  { id: 'float', name: 'طفو', icon: '🪶', category: 'حركي', description: 'حركة طفو ناعمة صعوداً وهبوطاً', thumbBg: 'linear-gradient(135deg,#0c1445,#0f0c29)', animation: 'effect-float 3s ease-in-out infinite', color: '#60a5fa' },
-  // إبداعي
-  { id: 'glitch', name: 'خلل رقمي', icon: '⚡', category: 'إبداعي', description: 'تأثير خلل رقمي مدروس', thumbBg: 'linear-gradient(135deg,#0f0f0f,#1a0000)', animation: 'effect-glitch 0.8s step-end infinite', color: '#ef4444' },
-  { id: 'vhs', name: 'VHS كلاسيك', icon: '📼', category: 'إبداعي', description: 'تأثير شريط فيديو قديم أصيل', thumbBg: 'linear-gradient(135deg,#0a0a1a,#000014)', animation: 'effect-vhs 0.1s step-end infinite', color: '#8b5cf6' },
-  { id: 'film', name: 'حبيبات فيلم', icon: '🎞️', category: 'إبداعي', description: 'حبيبات الفيلم الاحترافية', thumbBg: 'linear-gradient(135deg,#1c1917,#0c0a09)', animation: 'effect-film 0.08s step-end infinite', color: '#78716c' },
-  { id: 'rgb-split', name: 'انقسام RGB', icon: '🎨', category: 'إبداعي', description: 'تفريق قنوات الألوان الثلاثة', thumbBg: 'linear-gradient(135deg,#1a0000,#000a1a)', animation: 'effect-rgb 1s ease-in-out infinite', color: '#f43f5e' },
-  { id: 'scanlines', name: 'خطوط مسح', icon: '📺', category: 'إبداعي', description: 'خطوط مسح تليفزيونية كلاسيكية', thumbBg: 'linear-gradient(135deg,#050505,#0a0a0a)', animation: 'effect-scanlines 0.5s linear infinite', color: '#6b7280' },
-  { id: 'hologram', name: 'هولوجرام', icon: '💠', category: 'إبداعي', description: 'تأثير عرض هولوجرامي مستقبلي', thumbBg: 'linear-gradient(135deg,#001a1a,#002626)', animation: 'effect-hologram 2s ease-in-out infinite', color: '#06b6d4' },
-  // طبيعي
-  { id: 'rain', name: 'مطر', icon: '🌧️', category: 'طبيعي', description: 'تأثير قطرات المطر المتساقطة', thumbBg: 'linear-gradient(135deg,#0c1a2e,#162d48)', animation: 'effect-rain 1s linear infinite', color: '#3b82f6' },
-  { id: 'snow', name: 'ثلج', icon: '❄️', category: 'طبيعي', description: 'تأثير الثلج الأبيض المتساقط', thumbBg: 'linear-gradient(135deg,#e0e7ef,#b8d0e8)', animation: 'effect-snow 2s linear infinite', color: '#93c5fd' },
-  { id: 'fire', name: 'نار', icon: '🔥', category: 'طبيعي', description: 'ألسنة اللهب والنار المتوهجة', thumbBg: 'linear-gradient(135deg,#1a0500,#2d0a00)', animation: 'effect-fire 0.5s step-end infinite', color: '#f97316' },
-  { id: 'particles', name: 'جزيئات متطايرة', icon: '✨', category: 'طبيعي', description: 'جزيئات ذهبية متطايرة ومتلألئة', thumbBg: 'linear-gradient(135deg,#1a1400,#2a2000)', animation: 'effect-particles 2s ease-in-out infinite', color: '#fbbf24' },
-  // تلاشي
-  { id: 'light-leak', name: 'تسريب ضوء', icon: '🌟', category: 'فني', description: 'تسريبات الضوء الاحترافية', thumbBg: 'linear-gradient(135deg,#2d1700,#1a0d00)', animation: 'effect-light-leak 3s ease-in-out infinite', color: '#fb923c' },
-  { id: 'mosaic', name: 'فسيفساء', icon: '🧩', category: 'فني', description: 'تأثير البكسل والفسيفساء', thumbBg: 'linear-gradient(135deg,#1a001a,#0d000d)', cssFilter: 'blur(0px)', animation: 'effect-mosaic 2s step-end infinite', color: '#c084fc' },
-  { id: 'mirror', name: 'مرآة', icon: '🪞', category: 'فني', description: 'تأثير الانعكاس المرآوي', thumbBg: 'linear-gradient(135deg,#0f172a,#1e293b)', animation: 'effect-mirror 3s ease-in-out infinite', color: '#94a3b8' },
-  { id: 'tilt-shift', name: 'إزاحة الميل', icon: '🎯', category: 'فني', description: 'مصغّر الميدان البؤري', thumbBg: 'linear-gradient(135deg,#00160a,#001a0d)', animation: 'effect-tilt-shift 2s ease-in-out infinite', color: '#22c55e' },
-];
-
-const TRANSITIONS: EffectDef[] = [
-  { id: 'fade', name: 'تلاشي', icon: '⬛', category: 'أساسي', description: 'انتقال تلاشي ناعم وأنيق', thumbBg: 'linear-gradient(135deg,#1e1b4b,#312e81)', animation: 'trans-fade 2s ease-in-out infinite', duration: 0.5, color: '#6366f1' } as unknown as EffectDef,
-  { id: 'slide-right', name: 'انزلاق يمين', icon: '➡️', category: 'أساسي', description: 'انتقال بالانزلاق من اليمين', thumbBg: 'linear-gradient(135deg,#1a3a5c,#0d2035)', animation: 'trans-slide-right 1.5s ease-in-out infinite', duration: 0.4, color: '#3b82f6' } as unknown as EffectDef,
-  { id: 'slide-left', name: 'انزلاق يسار', icon: '⬅️', category: 'أساسي', description: 'انتقال بالانزلاق من اليسار', thumbBg: 'linear-gradient(135deg,#0d2035,#1a3a5c)', animation: 'trans-slide-left 1.5s ease-in-out infinite', duration: 0.4, color: '#0ea5e9' } as unknown as EffectDef,
-  { id: 'slide-up', name: 'انزلاق أعلى', icon: '⬆️', category: 'أساسي', description: 'انتقال صعودي من الأسفل', thumbBg: 'linear-gradient(180deg,#1a3a5c,#0d2035)', animation: 'trans-slide-up 1.5s ease-in-out infinite', duration: 0.4, color: '#22d3ee' } as unknown as EffectDef,
-  { id: 'slide-down', name: 'انزلاق أسفل', icon: '⬇️', category: 'أساسي', description: 'انتقال نزولي من الأعلى', thumbBg: 'linear-gradient(180deg,#0d2035,#1a3a5c)', animation: 'trans-slide-down 1.5s ease-in-out infinite', duration: 0.4, color: '#38bdf8' } as unknown as EffectDef,
-  { id: 'zoom-in', name: 'تكبير تدريجي', icon: '🔭', category: 'حيوي', description: 'انتقال بتكبير تدريجي ومثير', thumbBg: 'linear-gradient(135deg,#1c1917,#292524)', animation: 'trans-zoom-in 2s ease-in-out infinite', duration: 0.6, color: '#f59e0b' } as unknown as EffectDef,
-  { id: 'zoom-out', name: 'تصغير تدريجي', icon: '🔬', category: 'حيوي', description: 'انتقال بتصغير تدريجي مدروس', thumbBg: 'linear-gradient(135deg,#292524,#1c1917)', animation: 'trans-zoom-out 2s ease-in-out infinite', duration: 0.6, color: '#d97706' } as unknown as EffectDef,
-  { id: 'flip', name: 'قلب', icon: '🔄', category: 'حيوي', description: 'انقلاب درامي حول المحور', thumbBg: 'linear-gradient(135deg,#042f2e,#134e4a)', animation: 'trans-flip 1.5s ease-in-out infinite', duration: 0.5, color: '#0d9488' } as unknown as EffectDef,
-  { id: 'spin', name: 'دوران', icon: '🌀', category: 'حيوي', description: 'دوران كامل ومثير حول المحور', thumbBg: 'linear-gradient(135deg,#2e1065,#1a0040)', animation: 'effect-spin 2s linear infinite', duration: 0.6, color: '#a855f7' } as unknown as EffectDef,
-  { id: 'wipe', name: 'مسح', icon: '📏', category: 'احترافي', description: 'انتقال بالمسح الاحترافي', thumbBg: 'linear-gradient(135deg,#14532d,#166534)', animation: 'trans-wipe 1.5s ease-in-out infinite', duration: 0.5, color: '#22c55e' } as unknown as EffectDef,
-  { id: 'dissolve', name: 'ذوبان', icon: '💧', category: 'احترافي', description: 'ذوبان تدريجي وانسيابي', thumbBg: 'linear-gradient(135deg,#0c1445,#0f172a)', animation: 'trans-fade 1s ease-in-out infinite', duration: 0.8, color: '#60a5fa' } as unknown as EffectDef,
-  { id: 'glitch', name: 'خلل رقمي', icon: '⚡', category: 'إبداعي', description: 'انتقال خلل رقمي صارخ', thumbBg: 'linear-gradient(135deg,#0f0f0f,#1a0000)', animation: 'effect-glitch 0.8s step-end infinite', duration: 0.3, color: '#ef4444' } as unknown as EffectDef,
-  { id: 'cube', name: 'مكعب 3D', icon: '📦', category: 'إبداعي', description: 'انتقال ثلاثي الأبعاد كمكعب', thumbBg: 'linear-gradient(135deg,#1e1b4b,#0f0c29)', animation: 'trans-cube 2s ease-in-out infinite', duration: 0.7, color: '#818cf8' } as unknown as EffectDef,
-  { id: 'ripple', name: 'تموج', icon: '〰️', category: 'إبداعي', description: 'تموج ماء مميز عند الانتقال', thumbBg: 'linear-gradient(135deg,#0c1445,#162032)', animation: 'trans-ripple 2s ease-in-out infinite', duration: 0.8, color: '#06b6d4' } as unknown as EffectDef,
-  { id: 'curtain', name: 'ستارة', icon: '🎭', category: 'إبداعي', description: 'انتقال ستارة مسرحية', thumbBg: 'linear-gradient(135deg,#1a0505,#2d0000)', animation: 'trans-wipe 1.8s ease-in-out infinite', duration: 0.9, color: '#dc2626' } as unknown as EffectDef,
-  { id: 'mosaic', name: 'فسيفساء', icon: '🧩', category: 'فني', description: 'انتقال فسيفساء بكسل مثير', thumbBg: 'linear-gradient(135deg,#1a001a,#2d002d)', animation: 'effect-mosaic 1.5s step-end infinite', duration: 0.5, color: '#c084fc' } as unknown as EffectDef,
-  { id: 'light-sweep', name: 'كشاف ضوئي', icon: '💡', category: 'فني', description: 'مسح ضوئي أنيق وساحر', thumbBg: 'linear-gradient(135deg,#2d1700,#1a0d00)', animation: 'effect-light-leak 2s ease-in-out infinite', duration: 0.6, color: '#fb923c' } as unknown as EffectDef,
-];
-
-const EFFECT_CATEGORIES = ['الكل', 'بصري', 'حركي', 'إبداعي', 'طبيعي', 'فني'];
-const TRANSITION_CATEGORIES = ['الكل', 'أساسي', 'حيوي', 'احترافي', 'إبداعي', 'فني'];
-
-function EffectThumb({ effect, onClick, isActive }: { effect: EffectDef; onClick: () => void; isActive: boolean }) {
+function TransitionThumb({ item, isApplied }: { item: TransitionItem; isApplied: boolean }) {
   return (
-    <button
-      onClick={onClick}
-      className="relative rounded-xl overflow-hidden transition-all hover:scale-[1.04] hover:brightness-110 group"
-      style={isActive ? {
-        outline: '2px solid hsl(var(--primary))',
-        outlineOffset: '2px',
-        boxShadow: '0 0 16px hsl(var(--primary) / 0.4)',
-      } : {}}
+    <div
+      className="w-full aspect-square rounded-lg flex flex-col items-center justify-center gap-1 relative overflow-hidden"
+      style={{
+        background: item.thumbGradient,
+        boxShadow: isApplied ? `0 0 10px ${item.color}80` : undefined,
+        border: isApplied ? `2px solid ${item.color}` : '2px solid transparent',
+      }}
     >
-      {/* Thumbnail */}
-      <div
-        className="aspect-square flex items-center justify-center text-2xl relative overflow-hidden"
-        style={{ background: effect.thumbBg || 'linear-gradient(135deg,#1e1b4b,#312e81)' }}
-      >
-        <div
-          style={{
-            animation: effect.animation,
-            filter: effect.cssFilter,
-            fontSize: '1.5rem',
-            position: 'relative',
-            zIndex: 1,
-          }}
-        >
-          {effect.icon}
+      <div className="flex items-center gap-1">
+        <div className="w-5 h-5 rounded-sm opacity-90" style={{ background: item.color }} />
+        <ArrowRight size={10} style={{ color: item.color }} />
+        <div className="w-5 h-5 rounded-sm opacity-50" style={{ background: item.color }} />
+      </div>
+      <span className="text-[8px] font-mono" style={{ color: `${item.color}cc` }}>
+        {item.duration > 0 ? `${item.duration}s` : 'فوري'}
+      </span>
+      {item.isTrending && (
+        <div className="absolute top-0.5 right-0.5 text-[7px] font-bold px-1 rounded-sm" style={{ background: '#f43f5e', color: '#fff' }}>
+          🔥
         </div>
-
-        {/* Shimmer overlay on hover */}
-        <div
-          className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity"
-          style={{ background: 'linear-gradient(135deg,rgba(255,255,255,0.1),transparent)', pointerEvents: 'none' }}
-        />
-
-        {isActive && (
-          <div
-            className="absolute top-1.5 right-1.5 w-4 h-4 rounded-full flex items-center justify-center"
-            style={{ background: 'hsl(var(--primary))' }}
-          >
-            <Check size={8} className="text-white" />
-          </div>
-        )}
-      </div>
-
-      {/* Label */}
-      <div
-        className="py-1.5 px-1 text-center"
-        style={{ background: 'hsl(var(--secondary))' }}
-      >
-        <p className="text-[10px] font-medium truncate leading-tight">{effect.name}</p>
-      </div>
-    </button>
+      )}
+    </div>
   );
 }
 
 export default function EffectsPanel() {
-  const { selectedClipId, project, updateClip, addClip, addTrack } = useEditorStore();
-  const [tab, setTab] = useState<'effects' | 'transitions'>('effects');
-  const [category, setCategory] = useState('الكل');
-  const [applied, setApplied] = useState<string[]>([]);
-  const [previewItem, setPreviewItem] = useState<PreviewItem | null>(null);
+  const { selectedClipId, updateClip, addClip, project, currentTime } = useEditorStore();
+  const [activeTab, setActiveTab] = useState<TabType>('effects');
+  const [search, setSearch] = useState('');
+  const [effectCat, setEffectCat] = useState('الكل');
+  const [transitionCat, setTransitionCat] = useState('الكل');
+  const [filterCat, setFilterCat] = useState('الكل');
+  const [appliedId, setAppliedId] = useState<string | null>(null);
 
-  const categories = tab === 'effects' ? EFFECT_CATEGORIES : TRANSITION_CATEGORIES;
-  const items = tab === 'effects' ? EFFECTS : TRANSITIONS;
-  const filtered = items.filter(e => category === 'الكل' || e.category === category);
+  const filteredEffects = useMemo(() => {
+    let list = EFFECTS;
+    if (effectCat !== 'الكل') list = list.filter(e => e.category === effectCat);
+    if (search) list = list.filter(e => e.name.includes(search) || e.description.includes(search) || e.category.includes(search));
+    return list;
+  }, [effectCat, search]);
 
-  const handleClick = (effect: EffectDef) => {
-    const item: PreviewItem = {
-      id: effect.id,
-      name: effect.name,
-      description: effect.description,
-      category: effect.category,
-      type: tab === 'effects' ? 'effect' : 'transition',
-      animationClass: effect.id,
-      previewGradient: effect.thumbBg,
-      duration: (effect as unknown as { duration?: number }).duration,
-      color: effect.color,
-    };
-    setPreviewItem(item);
-  };
+  const filteredTransitions = useMemo(() => {
+    let list = TRANSITIONS;
+    if (transitionCat !== 'الكل') list = list.filter(t => t.category === transitionCat);
+    if (search) list = list.filter(t => t.name.includes(search) || t.description.includes(search));
+    return list;
+  }, [transitionCat, search]);
 
-  const handleApply = (item: PreviewItem) => {
-    const isRemoving = applied.includes(item.id);
-    setApplied(prev => isRemoving ? prev.filter(e => e !== item.id) : [...prev, item.id]);
+  const filteredFilters = useMemo(() => {
+    let list = FILTERS;
+    if (filterCat !== 'الكل') list = list.filter(f => f.category === filterCat);
+    if (search) list = list.filter(f => f.name.includes(search) || f.description.includes(search));
+    return list;
+  }, [filterCat, search]);
 
-    if (tab === 'effects') {
-      const cssFilter = EFFECT_TO_CSS_FILTER[item.id];
-      if (selectedClipId) {
-        const selectedClip = project.tracks.flatMap(t => t.clips).find(c => c.id === selectedClipId);
-        if (selectedClip) {
-          if (isRemoving) {
-            const current = selectedClip.filters || [];
-            updateClip(selectedClipId, { filters: current.filter(f => !f.includes(cssFilter || item.id)) });
-          } else if (cssFilter) {
-            const current = selectedClip.filters || [];
-            updateClip(selectedClipId, { filters: [...current.filter(f => f !== cssFilter), cssFilter] });
-          }
-        }
-      } else {
-        let effectTrack = project.tracks.find(t => t.type === 'effect');
-        if (!effectTrack) {
-          addTrack('effect');
-          effectTrack = project.tracks.find(t => t.type === 'effect');
-        }
-        if (effectTrack && !isRemoving) {
-          addClip(effectTrack.id, {
-            type: 'effect',
-            name: item.name,
-            startTime: 0,
-            duration: project.duration,
-            color: item.color || '#dc2626',
-            filters: cssFilter ? [cssFilter] : [],
-          });
-        }
-      }
+  const applyEffect = (effect: EffectItem) => {
+    setAppliedId(effect.id);
+    if (selectedClipId) {
+      updateClip(selectedClipId, { filters: [effect.cssFilter || effect.id] });
     } else {
-      if (selectedClipId && !isRemoving) {
-        updateClip(selectedClipId, { transition: item.id });
+      const track = project.tracks[0];
+      if (track) {
+        addClip(track.id, {
+          type: 'effect',
+          name: effect.name,
+          startTime: currentTime,
+          duration: 3,
+          color: effect.color,
+          filters: [effect.cssFilter || ''],
+        });
       }
     }
   };
 
+  const applyTransition = (t: TransitionItem) => {
+    setAppliedId(t.id);
+    if (selectedClipId) {
+      updateClip(selectedClipId, { transition: t.id });
+    }
+  };
+
+  const applyFilter = (f: FilterItem) => {
+    setAppliedId(f.id);
+    if (selectedClipId) {
+      updateClip(selectedClipId, { filters: [f.cssFilter] });
+    }
+  };
+
+  const cats = activeTab === 'effects' ? EFFECT_CATEGORIES : activeTab === 'transitions' ? TRANSITION_CATEGORIES : FILTER_CATEGORIES;
+  const activeCat = activeTab === 'effects' ? effectCat : activeTab === 'transitions' ? transitionCat : filterCat;
+  const setActiveCat = activeTab === 'effects' ? setEffectCat : activeTab === 'transitions' ? setTransitionCat : setFilterCat;
+
+  const tabs = [
+    { id: 'effects' as TabType, label: 'تأثيرات', icon: <Sparkles size={11} />, count: EFFECTS.length },
+    { id: 'transitions' as TabType, label: 'انتقالات', icon: <ArrowRight size={11} />, count: TRANSITIONS.length },
+    { id: 'filters' as TabType, label: 'فلاتر', icon: <Sliders size={11} />, count: FILTERS.length },
+  ];
+
+  const items =
+    activeTab === 'effects' ? filteredEffects :
+    activeTab === 'transitions' ? filteredTransitions :
+    filteredFilters;
+
   return (
-    <div className="flex flex-col h-full overflow-hidden">
+    <div className="flex flex-col h-full overflow-hidden" dir="rtl">
       {/* Tabs */}
-      <div
-        className="flex border-b shrink-0"
-        style={{ borderColor: 'hsl(var(--border))' }}
-      >
-        {[
-          { id: 'effects', label: 'تأثيرات', count: EFFECTS.length, icon: <Sparkles size={12} /> },
-          { id: 'transitions', label: 'انتقالات', count: TRANSITIONS.length, icon: <Zap size={12} /> },
-        ].map(t => (
+      <div className="flex border-b shrink-0" style={{ borderColor: 'hsl(var(--border))' }}>
+        {tabs.map(tab => (
           <button
-            key={t.id}
-            onClick={() => { setTab(t.id as 'effects' | 'transitions'); setCategory('الكل'); }}
-            className="flex-1 py-2.5 text-xs font-medium transition-all flex items-center justify-center gap-1.5"
-            style={tab === t.id ? {
-              borderBottom: '2px solid hsl(var(--primary))',
-              color: 'hsl(var(--primary))',
-              marginBottom: -1,
-            } : {
-              color: 'hsl(var(--muted-foreground))',
-              borderBottom: '2px solid transparent',
+            key={tab.id}
+            onClick={() => setActiveTab(tab.id)}
+            className="flex-1 py-2 flex flex-col items-center gap-0.5 text-[10px] font-medium transition-all"
+            style={{
+              color: activeTab === tab.id ? 'hsl(var(--primary))' : 'hsl(var(--muted-foreground))',
+              borderBottom: activeTab === tab.id ? '2px solid hsl(var(--primary))' : '2px solid transparent',
+              background: activeTab === tab.id ? 'hsl(var(--primary) / 0.05)' : 'transparent',
             }}
           >
-            {t.icon}
-            {t.label}
-            <span
-              className="text-[9px] px-1 py-0.5 rounded-full"
-              style={{
-                background: tab === t.id ? 'hsl(var(--primary) / 0.2)' : 'hsl(var(--muted))',
-                color: tab === t.id ? 'hsl(var(--primary))' : 'hsl(var(--muted-foreground))',
-              }}
-            >
-              {t.count}
-            </span>
+            {tab.icon}
+            <span>{tab.label}</span>
+            <span className="text-[8px] opacity-60">{tab.count}+</span>
           </button>
         ))}
       </div>
 
-      {/* Category filter */}
-      <div
-        className="px-3 py-2 border-b overflow-x-auto shrink-0"
-        style={{ borderColor: 'hsl(var(--border))' }}
-      >
-        <div className="flex gap-1">
-          {categories.map(cat => (
-            <button
-              key={cat}
-              onClick={() => setCategory(cat)}
-              className="shrink-0 px-2.5 py-1 rounded-lg text-[10px] font-medium transition-all"
-              style={category === cat ? {
-                background: 'hsl(var(--primary))',
-                color: 'hsl(var(--primary-foreground))',
-              } : {
-                background: 'hsl(var(--secondary))',
-                color: 'hsl(var(--muted-foreground))',
-              }}
-            >
-              {cat}
-            </button>
-          ))}
+      {/* Search */}
+      <div className="px-2 pt-2 shrink-0">
+        <div className="relative">
+          <Search size={11} className="absolute right-2 top-1/2 -translate-y-1/2 text-[hsl(var(--muted-foreground))]" />
+          <input
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            placeholder="ابحث..."
+            className="w-full pr-7 pl-2 py-1.5 text-[11px] rounded-lg outline-none"
+            style={{ background: 'hsl(var(--input))', color: 'hsl(var(--foreground))', border: '1px solid hsl(var(--border))' }}
+          />
         </div>
       </div>
 
-      {/* Applied count */}
-      {applied.length > 0 && (
-        <div
-          className="px-3 py-1.5 flex items-center justify-between shrink-0"
-          style={{ background: 'hsl(var(--primary) / 0.08)', borderBottom: '1px solid hsl(var(--primary) / 0.2)' }}
-        >
-          <span className="text-[10px]" style={{ color: 'hsl(var(--primary))' }}>
-            {applied.length} {tab === 'effects' ? 'تأثير' : 'انتقال'} مفعّل
-          </span>
+      {/* Category filter */}
+      <div className="px-2 pt-1.5 pb-1 overflow-x-auto flex gap-1 scrollbar-thin shrink-0">
+        {cats.map(cat => (
           <button
-            onClick={() => setApplied([])}
-            className="text-[10px] hover:underline"
-            style={{ color: 'hsl(var(--muted-foreground))' }}
+            key={cat}
+            onClick={() => setActiveCat(cat)}
+            className="px-2 py-0.5 rounded-full text-[10px] whitespace-nowrap flex items-center gap-1 transition-all"
+            style={{
+              background: activeCat === cat ? 'hsl(var(--primary))' : 'hsl(var(--secondary))',
+              color: activeCat === cat ? 'hsl(var(--primary-foreground))' : 'hsl(var(--secondary-foreground))',
+            }}
           >
-            مسح الكل
+            {cat === 'تريند' && <Flame size={9} />}
+            {cat}
           </button>
+        ))}
+      </div>
+
+      {/* Hint */}
+      {!selectedClipId && (
+        <div className="mx-2 mb-1 px-2 py-1 rounded text-[10px] text-center shrink-0"
+          style={{ background: 'hsl(var(--muted) / 0.5)', color: 'hsl(var(--muted-foreground))' }}>
+          حدد مقطعاً أو سيُضاف كطبقة جديدة
         </div>
       )}
 
-      {/* Grid */}
-      <div className="flex-1 overflow-y-auto scrollbar-thin p-3">
-        <div className="grid grid-cols-3 gap-2">
-          {filtered.map(effect => (
-            <EffectThumb
+      {/* Items grid */}
+      <div className="flex-1 overflow-y-auto p-2">
+        <div className="grid grid-cols-3 gap-1.5">
+          {activeTab === 'effects' && filteredEffects.map(effect => (
+            <button
               key={effect.id}
-              effect={effect}
-              onClick={() => handleClick(effect)}
-              isActive={applied.includes(effect.id)}
-            />
+              onClick={() => applyEffect(effect)}
+              title={effect.description}
+              className="flex flex-col items-center gap-0.5 rounded-xl p-1 transition-all hover:scale-105 active:scale-95"
+              style={{ outline: 'none' }}
+            >
+              <EffectThumb item={effect} isApplied={appliedId === effect.id} />
+              <span className="text-[9px] font-medium text-center leading-tight w-full truncate px-0.5"
+                style={{ color: appliedId === effect.id ? effect.color : 'hsl(var(--foreground))' }}>
+                {effect.name}
+              </span>
+            </button>
+          ))}
+
+          {activeTab === 'transitions' && filteredTransitions.map(t => (
+            <button
+              key={t.id}
+              onClick={() => applyTransition(t)}
+              title={t.description}
+              className="flex flex-col items-center gap-0.5 rounded-xl p-1 transition-all hover:scale-105 active:scale-95"
+            >
+              <TransitionThumb item={t} isApplied={appliedId === t.id} />
+              <span className="text-[9px] font-medium text-center leading-tight w-full truncate px-0.5"
+                style={{ color: appliedId === t.id ? t.color : 'hsl(var(--foreground))' }}>
+                {t.name}
+              </span>
+            </button>
+          ))}
+
+          {activeTab === 'filters' && filteredFilters.map(f => (
+            <button
+              key={f.id}
+              onClick={() => applyFilter(f)}
+              title={f.description}
+              className="flex flex-col items-center gap-0.5 rounded-xl p-1 transition-all hover:scale-105 active:scale-95"
+            >
+              <EffectThumb item={f as unknown as EffectItem} isApplied={appliedId === f.id} />
+              <span className="text-[9px] font-medium text-center leading-tight w-full truncate px-0.5"
+                style={{ color: appliedId === f.id ? f.color : 'hsl(var(--foreground))' }}>
+                {f.name}
+              </span>
+            </button>
           ))}
         </div>
 
-        {filtered.length === 0 && (
-          <div className="flex flex-col items-center justify-center h-32 gap-2">
-            <Layers size={24} style={{ color: 'hsl(var(--muted-foreground))' }} />
-            <p className="text-xs" style={{ color: 'hsl(var(--muted-foreground))' }}>لا توجد عناصر</p>
+        {items.length === 0 && (
+          <div className="flex items-center justify-center h-24 text-[hsl(var(--muted-foreground))] text-xs">
+            لا توجد نتائج لـ "{search}"
           </div>
         )}
       </div>
 
-      {/* Preview Drawer */}
-      {previewItem && (
-        <ItemPreviewDrawer
-          item={previewItem}
-          onClose={() => setPreviewItem(null)}
-          onApply={handleApply}
-        />
-      )}
+      {/* Footer */}
+      <div className="p-1.5 border-t text-center shrink-0" style={{ borderColor: 'hsl(var(--border))' }}>
+        <span className="text-[9px] text-[hsl(var(--muted-foreground))]">
+          {items.length} نتيجة · إجمالي {EFFECTS.length + TRANSITIONS.length + FILTERS.length}+ تأثير
+        </span>
+      </div>
     </div>
   );
 }

@@ -22,6 +22,7 @@ export interface Clip {
   y?: number;
   width?: number;
   height?: number;
+  audioMuted?: boolean;
 }
 
 export interface Track {
@@ -97,7 +98,7 @@ export interface MediaItem {
   url: string;
   duration?: number;
   thumbnail?: string;
-  source: 'local' | 'pexels' | 'freesound' | 'generated';
+  source: 'local' | 'pexels' | 'freesound' | 'web' | 'generated';
 }
 
 export interface Template {
@@ -117,9 +118,12 @@ export type ActivePanel =
   | 'effects' 
   | 'transitions' 
   | 'filters' 
-  | 'music' 
+  | 'music'
+  | 'sounds'
   | 'ai' 
   | 'templates'
   | 'stickers';
+
+export type MediaSource = 'local' | 'pexels' | 'freesound' | 'web' | 'generated';
 
 export type MenuType = 'file' | 'edit' | 'view' | 'effects' | 'audio' | 'text' | 'export' | null;

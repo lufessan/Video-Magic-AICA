@@ -7,17 +7,19 @@ import MusicPanel from './panels/MusicPanel';
 import AIPanel from './panels/AIPanel';
 import TemplatesPanel from './panels/TemplatesPanel';
 import StickersPanel from './panels/StickersPanel';
+import SoundsPanel from './panels/SoundsPanel';
 import { ActivePanel } from '../types/editor';
 import {
   FolderOpen, Type, SlidersHorizontal, Sparkles, ArrowLeftRight,
-  Music, Brain, LayoutTemplate, Smile
+  Music, Brain, LayoutTemplate, Smile, Volume2
 } from 'lucide-react';
 
 const PANEL_TITLES: Record<ActivePanel, { label: string; icon: React.ReactNode }> = {
   media: { label: 'الوسائط', icon: <FolderOpen size={14} /> },
+  sounds: { label: 'الأصوات', icon: <Volume2 size={14} /> },
   text: { label: 'النص', icon: <Type size={14} /> },
   filters: { label: 'الفلاتر', icon: <SlidersHorizontal size={14} /> },
-  effects: { label: 'التأثيرات', icon: <Sparkles size={14} /> },
+  effects: { label: 'التأثيرات والانتقالات', icon: <Sparkles size={14} /> },
   transitions: { label: 'الانتقالات', icon: <ArrowLeftRight size={14} /> },
   music: { label: 'الموسيقى', icon: <Music size={14} /> },
   ai: { label: 'الذكاء الاصطناعي', icon: <Brain size={14} /> },
@@ -27,6 +29,7 @@ const PANEL_TITLES: Record<ActivePanel, { label: string; icon: React.ReactNode }
 
 const PANELS: Record<ActivePanel, React.ComponentType> = {
   media: MediaPanel,
+  sounds: SoundsPanel,
   text: TextPanel,
   filters: FiltersPanel,
   effects: EffectsPanel,
@@ -52,7 +55,7 @@ export default function ContentPanel() {
     >
       {/* Panel Header */}
       <div
-        className="flex items-center gap-2 px-3 py-2.5 border-b"
+        className="flex items-center gap-2 px-3 py-2.5 border-b shrink-0"
         style={{
           borderColor: 'hsl(var(--border))',
           background: 'hsl(var(--secondary) / 0.5)',

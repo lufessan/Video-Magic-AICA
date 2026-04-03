@@ -29,6 +29,8 @@ export default function PreviewPanel() {
   const [previewZoom, setPreviewZoom] = useState(100);
   const [aspectRatio, setAspectRatio] = useState(16/9);
   const [showAspectMenu, setShowAspectMenu] = useState(false);
+  const [aspectMenuPos, setAspectMenuPos] = useState({ top: 0, right: 0 });
+  const aspectBtnRef = useRef<HTMLButtonElement>(null);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const rafRef = useRef<number>(0);
   const playbackStartRef = useRef<number>(0);
@@ -179,7 +181,14 @@ export default function PreviewPanel() {
         <div className="absolute top-3 right-3 flex items-center gap-1">
           <div className="relative">
             <button
-              onClick={() => setShowAspectMenu(!showAspectMenu)}
+              ref={aspectBtnRef}
+              onClick={() => {
+                if (!showAspectMenu && aspectBtnRef.current) {
+                  const rect = aspectBtnRef.current.getBoundingClientRect();
+                  setAspectMenuPos({ top: rect.bottom + 4, right: window.innerWidth - rect.right });
+                }
+                setShowAspectMenu(!showAspectMenu);
+              }}
               className="flex items-center gap-1 px-2 py-1 rounded text-[10px] transition-all"
               style={{ background: 'rgba(0,0,0,0.7)', color: 'white', border: '1px solid rgba(255,255,255,0.2)' }}
             >
@@ -188,16 +197,27 @@ export default function PreviewPanel() {
             </button>
             {showAspectMenu && (
               <div
-                className="absolute top-full left-0 mt-1 py-1 rounded-lg overflow-hidden z-50"
-                style={{ background: 'rgba(0,0,0,0.9)', border: '1px solid rgba(255,255,255,0.2)', minWidth: '80px' }}
+                style={{
+                  position: 'fixed',
+                  top: `${aspectMenuPos.top}px`,
+                  right: `${aspectMenuPos.right}px`,
+                  zIndex: 99999,
+                  background: 'rgba(10,10,20,0.97)',
+                  border: '1px solid rgba(255,255,255,0.2)',
+                  borderRadius: '8px',
+                  minWidth: '90px',
+                  overflow: 'hidden',
+                  boxShadow: '0 8px 32px rgba(0,0,0,0.8)',
+                }}
               >
                 {ASPECT_RATIOS.map(ar => (
                   <button
                     key={ar.label}
                     onClick={() => { setAspectRatio(ar.value); setShowAspectMenu(false); }}
-                    className="w-full px-3 py-1 text-[10px] text-right hover:bg-white/10 transition-all"
+                    className="w-full px-3 py-1.5 text-[11px] text-right hover:bg-white/10 transition-all"
                     style={{
-                      color: Math.abs(aspectRatio - ar.value) < 0.01 ? 'hsl(var(--primary))' : 'white'
+                      color: Math.abs(aspectRatio - ar.value) < 0.01 ? 'hsl(var(--primary))' : 'white',
+                      background: Math.abs(aspectRatio - ar.value) < 0.01 ? 'rgba(255,255,255,0.05)' : 'transparent',
                     }}
                   >
                     {ar.label}

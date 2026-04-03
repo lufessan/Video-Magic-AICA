@@ -28,3 +28,13 @@ export async function searchFreesound(query: string): Promise<unknown> {
   if (!res.ok) throw new Error(`خطأ في البحث: ${res.status}`);
   return res.json();
 }
+
+// Pixabay sound effects - searches via backend proxy which uses freesound fallback
+export async function searchPixabaySounds(query: string): Promise<{
+  results?: Array<{ id: number; name: string; duration: number; previews?: { 'preview-hq-mp3'?: string } }>;
+  hits?: Array<{ id: number; tags: string; duration: number; url: string; previewURL: string }>;
+}> {
+  const res = await fetch(`${API_BASE}/pixabay/sounds?q=${encodeURIComponent(query)}&per_page=20`);
+  if (!res.ok) throw new Error(`خطأ في البحث: ${res.status}`);
+  return res.json();
+}

@@ -3,13 +3,15 @@ info:
   # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: API specification for the AI Video Editor backend proxy
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: media
+    description: Media proxy endpoints (Pexels, Freesound, Translation)
 paths:
   /healthz:
     get:
@@ -24,6 +26,193 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /media/pexels/photos:
+    get:
+      operationId: searchPexelsPhotos
+      tags: [media]
+      summary: Search Pexels stock photos
+      description: Proxies search requests to the Pexels Photos API. Requires PEXELS_API_KEY to be configured server-side.
+      parameters:
+        - name: query
+          in: query
+          required: true
+          description: Search query string
+          schema:
+            type: string
+        - name: per_page
+          in: query
+          required: false
+          description: Number of results per page (default 12)
+          schema:
+            type: integer
+            default: 12
+        - name: page
+          in: query
+          required: false
+          description: Page number (default 1)
+          schema:
+            type: integer
+            default: 1
+      responses:
+        "200":
+          description: Pexels photo search results
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PexelsPhotoResponse"
+        "400":
+          description: Missing required query parameter
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Pexels API key not configured
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          description: Upstream Pexels API error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /media/pexels/videos:
+    get:
+      operationId: searchPexelsVideos
+      tags: [media]
+      summary: Search Pexels stock videos
+      description: Proxies search requests to the Pexels Videos API. Requires PEXELS_API_KEY to be configured server-side.
+      parameters:
+        - name: query
+          in: query
+          required: true
+          description: Search query string
+          schema:
+            type: string
+        - name: per_page
+          in: query
+          required: false
+          description: Number of results per page (default 12)
+          schema:
+            type: integer
+            default: 12
+        - name: page
+          in: query
+          required: false
+          description: Page number (default 1)
+          schema:
+            type: integer
+            default: 1
+      responses:
+        "200":
+          description: Pexels video search results
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PexelsVideoResponse"
+        "400":
+          description: Missing required query parameter
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Pexels API key not configured
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          description: Upstream Pexels API error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /media/translate:
+    get:
+      operationId: translateText
+      tags: [media]
+      summary: Translate text using MyMemory API
+      description: Proxies translation requests to the free MyMemory API. No API key required.
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: Text to translate
+          schema:
+            type: string
+        - name: langpair
+          in: query
+          required: false
+          description: Language pair in format "source|target" (default "ar|en")
+          schema:
+            type: string
+            default: "ar|en"
+      responses:
+        "200":
+          description: Translation result from MyMemory API
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TranslationResponse"
+        "400":
+          description: Missing required query parameter
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          description: Upstream translation API error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /media/freesound/search:
+    get:
+      operationId: searchFreesound
+      tags: [media]
+      summary: Search Freesound audio library
+      description: Proxies search to Freesound API. Returns empty results if FREESOUND_TOKEN is not configured (graceful degradation).
+      parameters:
+        - name: query
+          in: query
+          required: true
+          description: Search query string
+          schema:
+            type: string
+        - name: filter
+          in: query
+          required: false
+          description: Freesound filter expression (default duration:[30 TO 180])
+          schema:
+            type: string
+            default: "duration:[30 TO 180]"
+      responses:
+        "200":
+          description: Freesound search results (empty array if token not configured)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FreesoundResponse"
+        "400":
+          description: Missing required query parameter
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "502":
+          description: Upstream Freesound API error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
 components:
   schemas:
     HealthStatus:
@@ -34,3 +223,154 @@ components:
       required:
         - status
 
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+          description: Human-readable error message
+      required:
+        - error
+
+    PexelsPhoto:
+      type: object
+      properties:
+        id:
+          type: integer
+        width:
+          type: integer
+        height:
+          type: integer
+        url:
+          type: string
+        photographer:
+          type: string
+        src:
+          type: object
+          properties:
+            original:
+              type: string
+            large:
+              type: string
+            medium:
+              type: string
+            small:
+              type: string
+            tiny:
+              type: string
+
+    PexelsPhotoResponse:
+      type: object
+      properties:
+        total_results:
+          type: integer
+        page:
+          type: integer
+        per_page:
+          type: integer
+        photos:
+          type: array
+          items:
+            $ref: "#/components/schemas/PexelsPhoto"
+
+    PexelsVideoFile:
+      type: object
+      properties:
+        link:
+          type: string
+        quality:
+          type: string
+        width:
+          type: integer
+        height:
+          type: integer
+
+    PexelsVideo:
+      type: object
+      properties:
+        id:
+          type: integer
+        width:
+          type: integer
+        height:
+          type: integer
+        duration:
+          type: integer
+        url:
+          type: string
+        video_files:
+          type: array
+          items:
+            $ref: "#/components/schemas/PexelsVideoFile"
+        image:
+          type: string
+          description: Thumbnail image URL
+
+    PexelsVideoResponse:
+      type: object
+      properties:
+        total_results:
+          type: integer
+        page:
+          type: integer
+        per_page:
+          type: integer
+        videos:
+          type: array
+          items:
+            $ref: "#/components/schemas/PexelsVideo"
+
+    TranslationMatch:
+      type: object
+      properties:
+        translatedText:
+          type: string
+        match:
+          type: number
+
+    TranslationResponse:
+      type: object
+      properties:
+        responseData:
+          type: object
+          properties:
+            translatedText:
+              type: string
+            match:
+              type: number
+        matches:
+          type: array
+          items:
+            $ref: "#/components/schemas/TranslationMatch"
+
+    FreesoundPreviews:
+      type: object
+      properties:
+        preview-hq-mp3:
+          type: string
+        preview-lq-mp3:
+          type: string
+        preview-hq-ogg:
+          type: string
+
+    FreesoundResult:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        duration:
+          type: number
+        previews:
+          $ref: "#/components/schemas/FreesoundPreviews"
+
+    FreesoundResponse:
+      type: object
+      properties:
+        count:
+          type: integer
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/FreesoundResult"

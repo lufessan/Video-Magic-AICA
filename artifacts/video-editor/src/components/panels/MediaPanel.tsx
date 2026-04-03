@@ -143,8 +143,15 @@ export default function MediaPanel() {
     }
   };
 
+  const [recordingError, setRecordingError] = useState<string | null>(null);
+
   const startRecording = async () => {
+    setRecordingError(null);
     try {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        setRecordingError('المتصفح لا يدعم التسجيل الصوتي');
+        return;
+      }
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       recordingChunksRef.current = [];
       const recorder = new MediaRecorder(stream);
@@ -172,8 +179,15 @@ export default function MediaPanel() {
       recordingTimerRef.current = setInterval(() => {
         setRecordingTime(t => t + 1);
       }, 1000);
-    } catch (err) {
-      console.error('Recording failed:', err);
+    } catch (err: unknown) {
+      const e = err as { name?: string };
+      if (e?.name === 'NotAllowedError') {
+        setRecordingError('تم رفض إذن الميكروفون. يرجى السماح بالوصول.');
+      } else if (e?.name === 'NotFoundError') {
+        setRecordingError('لم يتم العثور على ميكروفون متصل');
+      } else {
+        setRecordingError('فشل التسجيل. تأكد من توصيل الميكروفون.');
+      }
     }
   };
 
@@ -476,11 +490,23 @@ export default function MediaPanel() {
               </div>
             )}
 
-            {!isRecording && (
+            {!isRecording && !recordingError && (
               <p className="text-xs text-[hsl(var(--muted-foreground))] text-center">
                 انقر لبدء تسجيل الصوت<br />
                 <span className="text-[9px]">سيتم حفظه في مكتبتك المحلية</span>
               </p>
+            )}
+
+            {recordingError && (
+              <div className="w-full p-3 rounded-lg text-center" style={{ background: 'rgba(220,38,38,0.15)', border: '1px solid rgba(220,38,38,0.3)' }}>
+                <p className="text-xs text-red-400">{recordingError}</p>
+                <button
+                  onClick={() => setRecordingError(null)}
+                  className="text-[10px] text-red-300 mt-1 underline"
+                >
+                  حسناً
+                </button>
+              </div>
             )}
 
             {/* Recorded clips */}

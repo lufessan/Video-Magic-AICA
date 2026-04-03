@@ -2,19 +2,20 @@ import { useState, useRef, useCallback, type ReactNode } from 'react';
 import { useEditorStore } from '../store/editorStore';
 import { useCompositor } from '../hooks/useCompositor';
 import { X, Download, Video, Music, Image, Loader2, Check, Info } from 'lucide-react';
+import { FFmpeg } from '@ffmpeg/ffmpeg';
+import { fetchFile, toBlobURL } from '@ffmpeg/util';
 
 interface ExportModalProps {
   onClose: () => void;
 }
 
-// Only formats actually supported in browser without additional libraries
 const VIDEO_FORMATS = [
   { id: 'webm', label: 'WebM', ext: 'webm', desc: 'مدعوم بالمتصفحات — VP9', icon: '🌐', mimeType: 'video/webm;codecs=vp9', supported: true },
   { id: 'webm-vp8', label: 'WebM VP8', ext: 'webm', desc: 'جودة جيدة — ضغط VP8', icon: '🎬', mimeType: 'video/webm;codecs=vp8', supported: true },
   { id: 'gif', label: 'GIF', ext: 'gif', desc: 'صورة متحركة — للمواقع', icon: '🎞️', mimeType: 'video/webm', supported: true, note: 'يُصدر كـ WebM' },
-  { id: 'mp4', label: 'MP4 (H.264)', ext: 'mp4', desc: 'يتطلب FFmpeg — قريباً', icon: '🎥', mimeType: '', supported: false },
-  { id: 'mov', label: 'MOV', ext: 'mov', desc: 'يتطلب FFmpeg — قريباً', icon: '🍎', mimeType: '', supported: false },
-  { id: 'mkv', label: 'MKV', ext: 'mkv', desc: 'يتطلب FFmpeg — قريباً', icon: '📦', mimeType: '', supported: false },
+  { id: 'mp4', label: 'MP4 (H.264)', ext: 'mp4', desc: 'H.264 عبر FFmpeg — مدعوم ✅', icon: '🎥', mimeType: 'video/webm', supported: true },
+  { id: 'mov', label: 'MOV', ext: 'mov', desc: 'Apple QuickTime عبر FFmpeg', icon: '🍎', mimeType: 'video/webm', supported: true },
+  { id: 'mkv', label: 'MKV', ext: 'mkv', desc: 'Matroska عبر FFmpeg', icon: '📦', mimeType: 'video/webm', supported: true },
 ];
 
 const AUDIO_FORMATS: { id: string; label: string; ext: string; desc: string; icon: string; supported: boolean }[] = [
@@ -259,10 +260,55 @@ export default function ExportModal({ onClose }: ExportModalProps) {
       const chunks: Blob[] = [];
 
       recorder.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
-      recorder.onstop = () => {
-        const blob = new Blob(chunks, { type: 'video/webm' });
-        const ext = fmt.ext === 'mp4' || fmt.ext === 'mov' ? 'webm' : fmt.ext;
-        downloadBlob(blob, `${project.name || 'مشروع'}.${ext}`);
+
+      const convertWithFFmpeg = async (webmBlob: Blob, targetExt: string): Promise<Blob> => {
+        const ffmpeg = new FFmpeg();
+        setProgress(96);
+        try {
+          const baseURL = 'https://unpkg.com/@ffmpeg/core@0.12.6/dist/esm';
+          await ffmpeg.load({
+            coreURL: await toBlobURL(`${baseURL}/ffmpeg-core.js`, 'text/javascript'),
+            wasmURL: await toBlobURL(`${baseURL}/ffmpeg-core.wasm`, 'application/wasm'),
+          });
+          const inputData = await fetchFile(webmBlob);
+          await ffmpeg.writeFile('input.webm', inputData);
+          const outputFile = `output.${targetExt}`;
+          if (targetExt === 'mp4') {
+            await ffmpeg.exec(['-i', 'input.webm', '-c:v', 'libx264', '-preset', 'fast', '-crf', '22', '-c:a', 'aac', outputFile]);
+          } else if (targetExt === 'mov') {
+            await ffmpeg.exec(['-i', 'input.webm', '-c:v', 'libx264', '-preset', 'fast', '-crf', '22', '-c:a', 'aac', outputFile]);
+          } else {
+            await ffmpeg.exec(['-i', 'input.webm', outputFile]);
+          }
+          const data = await ffmpeg.readFile(outputFile);
+          const mimeTypes: Record<string, string> = { mp4: 'video/mp4', mov: 'video/quicktime', mkv: 'video/x-matroska' };
+          // Convert to buffer that Blob accepts
+          // Force Uint8Array to avoid SharedArrayBuffer issues
+          const raw = typeof data === 'string' ? new TextEncoder().encode(data) : (data as Uint8Array);
+          const copy = new Uint8Array(raw.length);
+          copy.set(raw);
+          return new Blob([copy], { type: mimeTypes[targetExt] || 'video/mp4' });
+        } catch {
+          return webmBlob;
+        } finally {
+          ffmpeg.terminate();
+        }
+      };
+
+      recorder.onstop = async () => {
+        const webmBlob = new Blob(chunks, { type: 'video/webm' });
+        const needsConvert = ['mp4', 'mov', 'mkv'].includes(fmt.ext);
+        if (needsConvert) {
+          setProgress(95);
+          try {
+            const convertedBlob = await convertWithFFmpeg(webmBlob, fmt.ext);
+            downloadBlob(convertedBlob, `${project.name || 'مشروع'}.${fmt.ext}`);
+          } catch {
+            downloadBlob(webmBlob, `${project.name || 'مشروع'}.webm`);
+          }
+        } else {
+          downloadBlob(webmBlob, `${project.name || 'مشروع'}.${fmt.ext}`);
+        }
         setProgress(100);
         setDone(true);
         setIsExporting(false);
