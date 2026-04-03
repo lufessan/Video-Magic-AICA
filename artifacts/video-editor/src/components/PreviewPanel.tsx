@@ -4,7 +4,7 @@ import { useCompositor } from '../hooks/useCompositor';
 import {
   Play, Pause, SkipBack, SkipForward, Volume2, VolumeX,
   Maximize2, Minimize2, ZoomIn, ZoomOut, RotateCcw, Scissors,
-  Monitor
+  Monitor, Move
 } from 'lucide-react';
 
 const formatTime = (seconds: number): string => {
@@ -24,7 +24,7 @@ const ASPECT_RATIOS = [
 ];
 
 export default function PreviewPanel() {
-  const { currentTime, isPlaying, setCurrentTime, setIsPlaying, isMuted, setMuted, volume, setVolume, project } = useEditorStore();
+  const { currentTime, isPlaying, setCurrentTime, setIsPlaying, isMuted, setMuted, volume, setVolume, project, selectedClipId, updateClip } = useEditorStore();
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [previewZoom, setPreviewZoom] = useState(100);
   const [aspectRatio, setAspectRatio] = useState(16/9);
@@ -35,8 +35,14 @@ export default function PreviewPanel() {
   const rafRef = useRef<number>(0);
   const playbackStartRef = useRef<number>(0);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const previewContainerRef = useRef<HTMLDivElement>(null);
   const currentTimeRef = useRef(currentTime);
   currentTimeRef.current = currentTime;
+
+  // Find selected clip
+  const selectedClip = selectedClipId
+    ? project.tracks.flatMap(t => t.clips).find(c => c.id === selectedClipId) || null
+    : null;
 
   const COMP_W = 1920;
   const COMP_H = 1080;
@@ -107,7 +113,8 @@ export default function PreviewPanel() {
       >
         {/* Canvas Preview */}
         <div
-          className="relative overflow-hidden rounded-lg"
+          ref={previewContainerRef}
+          className="relative overflow-visible rounded-lg"
           style={{
             width: `${Math.min(previewZoom, 100)}%`,
             aspectRatio: aspectRatio,
@@ -124,6 +131,182 @@ export default function PreviewPanel() {
             className="absolute inset-0 w-full h-full"
             style={{ objectFit: 'contain', display: totalClips > 0 ? 'block' : 'none' }}
           />
+
+          {/* ── Visual Transform Handles (CapCut style) ── */}
+          {selectedClip && totalClips > 0 && (() => {
+            const container = previewContainerRef.current;
+            if (!container) return null;
+            const domW = container.offsetWidth;
+            const domH = container.offsetHeight;
+
+            // Clip center in canvas space
+            const clipCx = COMP_W / 2 + (selectedClip.x ?? 0);
+            const clipCy = COMP_H / 2 + (selectedClip.y ?? 0);
+            // Clip size in canvas space
+            const scaleX = selectedClip.scaleX ?? 1;
+            const scaleY = selectedClip.scaleY ?? 1;
+            const clipW = (selectedClip.width ?? 100) / 100 * COMP_W * scaleX;
+            const clipH = (selectedClip.height ?? 100) / 100 * COMP_H * scaleY;
+
+            // Convert to DOM pixels
+            const dcx = (clipCx / COMP_W) * domW;
+            const dcy = (clipCy / COMP_H) * domH;
+            const dw = (clipW / COMP_W) * domW;
+            const dh = (clipH / COMP_H) * domH;
+            const dx = dcx - dw / 2;
+            const dy = dcy - dh / 2;
+
+            const handleDragStart = (
+              e: React.MouseEvent,
+              mode: 'move' | 'tl' | 'tr' | 'bl' | 'br' | 'rotate'
+            ) => {
+              e.preventDefault();
+              e.stopPropagation();
+              const startX = e.clientX;
+              const startY = e.clientY;
+              const startClipX = selectedClip.x ?? 0;
+              const startClipY = selectedClip.y ?? 0;
+              const startScaleX = selectedClip.scaleX ?? 1;
+              const startScaleY = selectedClip.scaleY ?? 1;
+              const startRot = selectedClip.rotation ?? 0;
+
+              const onMove = (ev: MouseEvent) => {
+                const ddx = ev.clientX - startX;
+                const ddy = ev.clientY - startY;
+                // Convert DOM delta to canvas delta
+                const cdx = (ddx / domW) * COMP_W;
+                const cdy = (ddy / domH) * COMP_H;
+
+                if (mode === 'move') {
+                  updateClip(selectedClip.id, { x: startClipX + cdx, y: startClipY + cdy });
+                } else if (mode === 'tl') {
+                  updateClip(selectedClip.id, {
+                    scaleX: Math.max(0.05, startScaleX - (ddx / domW) * 2),
+                    scaleY: Math.max(0.05, startScaleY - (ddy / domH) * 2),
+                  });
+                } else if (mode === 'tr') {
+                  updateClip(selectedClip.id, {
+                    scaleX: Math.max(0.05, startScaleX + (ddx / domW) * 2),
+                    scaleY: Math.max(0.05, startScaleY - (ddy / domH) * 2),
+                  });
+                } else if (mode === 'bl') {
+                  updateClip(selectedClip.id, {
+                    scaleX: Math.max(0.05, startScaleX - (ddx / domW) * 2),
+                    scaleY: Math.max(0.05, startScaleY + (ddy / domH) * 2),
+                  });
+                } else if (mode === 'br') {
+                  updateClip(selectedClip.id, {
+                    scaleX: Math.max(0.05, startScaleX + (ddx / domW) * 2),
+                    scaleY: Math.max(0.05, startScaleY + (ddy / domH) * 2),
+                  });
+                } else if (mode === 'rotate') {
+                  updateClip(selectedClip.id, { rotation: startRot + ddx });
+                }
+              };
+              const onUp = () => {
+                window.removeEventListener('mousemove', onMove);
+                window.removeEventListener('mouseup', onUp);
+              };
+              window.addEventListener('mousemove', onMove);
+              window.addEventListener('mouseup', onUp);
+            };
+
+            const hSize = 10;
+            const handleStyle = (cursor: string): React.CSSProperties => ({
+              position: 'absolute',
+              width: hSize,
+              height: hSize,
+              background: 'white',
+              border: '2px solid hsl(var(--primary))',
+              borderRadius: '2px',
+              cursor,
+              zIndex: 100,
+              transform: 'translate(-50%, -50%)',
+              boxShadow: '0 0 6px rgba(0,0,0,0.5)',
+            });
+
+            return (
+              <div
+                style={{
+                  position: 'absolute',
+                  left: dx,
+                  top: dy,
+                  width: dw,
+                  height: dh,
+                  border: '2px solid hsl(var(--primary))',
+                  boxSizing: 'border-box',
+                  pointerEvents: 'none',
+                  zIndex: 50,
+                }}
+              >
+                {/* Move: center drag area */}
+                <div
+                  style={{
+                    position: 'absolute',
+                    inset: 0,
+                    cursor: 'move',
+                    pointerEvents: 'all',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                  onMouseDown={(e) => handleDragStart(e, 'move')}
+                >
+                  <div style={{
+                    width: 24, height: 24, borderRadius: '50%',
+                    background: 'hsl(var(--primary))',
+                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    opacity: 0.8, boxShadow: '0 2px 8px rgba(0,0,0,0.4)',
+                  }}>
+                    <Move size={12} color="white" />
+                  </div>
+                </div>
+                {/* TL */}
+                <div style={{ ...handleStyle('nwse-resize'), left: 0, top: 0, pointerEvents: 'all' }}
+                  onMouseDown={(e) => handleDragStart(e, 'tl')} />
+                {/* TR */}
+                <div style={{ ...handleStyle('nesw-resize'), left: '100%', top: 0, pointerEvents: 'all' }}
+                  onMouseDown={(e) => handleDragStart(e, 'tr')} />
+                {/* BL */}
+                <div style={{ ...handleStyle('nesw-resize'), left: 0, top: '100%', pointerEvents: 'all' }}
+                  onMouseDown={(e) => handleDragStart(e, 'bl')} />
+                {/* BR */}
+                <div style={{ ...handleStyle('nwse-resize'), left: '100%', top: '100%', pointerEvents: 'all' }}
+                  onMouseDown={(e) => handleDragStart(e, 'br')} />
+                {/* TC - rotate handle */}
+                <div
+                  style={{
+                    position: 'absolute',
+                    left: '50%',
+                    top: -24,
+                    width: hSize,
+                    height: hSize,
+                    background: '#f59e0b',
+                    border: '2px solid white',
+                    borderRadius: '50%',
+                    cursor: 'ew-resize',
+                    zIndex: 100,
+                    transform: 'translate(-50%, 0)',
+                    pointerEvents: 'all',
+                    boxShadow: '0 0 6px rgba(0,0,0,0.5)',
+                  }}
+                  onMouseDown={(e) => handleDragStart(e, 'rotate')}
+                  title="تدوير"
+                />
+                {/* Rotation line */}
+                <div style={{
+                  position: 'absolute',
+                  left: '50%',
+                  top: -18,
+                  width: 1,
+                  height: 18,
+                  background: '#f59e0b',
+                  transform: 'translateX(-50%)',
+                  pointerEvents: 'none',
+                }} />
+              </div>
+            );
+          })()}
 
           {totalClips === 0 && (
             /* Empty State */

@@ -330,6 +330,43 @@ export default function Timeline() {
           <Plus size={10} /> أضف طبقة
         </button>
 
+        {/* Split at playhead */}
+        <button
+          onClick={() => selectedClipId && splitClip(selectedClipId, currentTime)}
+          disabled={!selectedClipId}
+          className="flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-medium transition-all"
+          style={{
+            background: selectedClipId ? 'rgba(251,191,36,0.15)' : 'hsl(var(--secondary))',
+            color: selectedClipId ? '#fbbf24' : 'hsl(var(--muted-foreground))',
+            border: `1px solid ${selectedClipId ? '#fbbf2440' : 'transparent'}`,
+            opacity: selectedClipId ? 1 : 0.5,
+          }}
+          title="قص المقطع المحدد عند رأس التشغيل">
+          <Scissors size={10} /> قص
+        </button>
+
+        {/* Add Keyframe button */}
+        <button
+          onClick={() => {
+            if (!selectedClipId) return;
+            const clip = project.tracks.flatMap(t => t.clips).find(c => c.id === selectedClipId);
+            if (!clip) return;
+            const clipTime = currentTime - clip.startTime;
+            const { addKeyframe } = useEditorStore.getState();
+            addKeyframe(selectedClipId, 'opacity', clipTime, clip.opacity ?? 100);
+          }}
+          disabled={!selectedClipId}
+          className="flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-medium transition-all"
+          style={{
+            background: selectedClipId ? 'rgba(245,158,11,0.15)' : 'hsl(var(--secondary))',
+            color: selectedClipId ? '#f59e0b' : 'hsl(var(--muted-foreground))',
+            border: `1px solid ${selectedClipId ? '#f59e0b40' : 'transparent'}`,
+            opacity: selectedClipId ? 1 : 0.5,
+          }}
+          title="أضف كي فريم عند الوقت الحالي للمقطع المحدد">
+          <Diamond size={10} /> كي فريم
+        </button>
+
         <div className="flex-1" />
 
         {/* Current time display */}

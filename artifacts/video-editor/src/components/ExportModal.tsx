@@ -20,10 +20,10 @@ const VIDEO_FORMATS = [
 
 const AUDIO_FORMATS: { id: string; label: string; ext: string; desc: string; icon: string; supported: boolean }[] = [
   { id: 'wav', label: 'WAV', ext: 'wav', desc: 'جودة أصلية — بدون ضغط', icon: '🎙️', supported: true },
-  { id: 'ogg', label: 'OGG Vorbis', ext: 'ogg', desc: 'يتطلب WebAssembly — قريباً', icon: '🔊', supported: false },
-  { id: 'mp3', label: 'MP3', ext: 'mp3', desc: 'يتطلب مكتبة خارجية', icon: '🎵', supported: false },
-  { id: 'aac', label: 'AAC', ext: 'aac', desc: 'يتطلب مكتبة خارجية', icon: '🎤', supported: false },
-  { id: 'flac', label: 'FLAC', ext: 'flac', desc: 'يتطلب مكتبة خارجية', icon: '💎', supported: false },
+  { id: 'mp3', label: 'MP3', ext: 'mp3', desc: 'ضغط عالي الجودة — عبر FFmpeg', icon: '🎵', supported: true },
+  { id: 'ogg', label: 'OGG Vorbis', ext: 'ogg', desc: 'قريباً', icon: '🔊', supported: false },
+  { id: 'aac', label: 'AAC', ext: 'aac', desc: 'قريباً', icon: '🎤', supported: false },
+  { id: 'flac', label: 'FLAC', ext: 'flac', desc: 'قريباً', icon: '💎', supported: false },
 ];
 
 const IMAGE_FORMATS = [
@@ -251,8 +251,38 @@ export default function ExportModal({ onClose }: ExportModalProps) {
         }
       }
 
-      const blob = new Blob([buf], { type: 'audio/wav' });
-      downloadBlob(blob, `${project.name || 'مشروع'}.wav`);
+      const wavBlob = new Blob([buf], { type: 'audio/wav' });
+
+      // If MP3 requested, convert via FFmpeg
+      if (selectedFmt === 'mp3') {
+        setProgress(88);
+        try {
+          const ffmpeg = new FFmpeg();
+          const baseURL = 'https://unpkg.com/@ffmpeg/core@0.12.6/dist/esm';
+          await ffmpeg.load({
+            coreURL: await toBlobURL(`${baseURL}/ffmpeg-core.js`, 'text/javascript'),
+            wasmURL: await toBlobURL(`${baseURL}/ffmpeg-core.wasm`, 'application/wasm'),
+          });
+          setProgress(94);
+          const inputData = await fetchFile(wavBlob);
+          await ffmpeg.writeFile('input.wav', inputData);
+          await ffmpeg.exec(['-i', 'input.wav', '-codec:a', 'libmp3lame', '-qscale:a', '2', 'output.mp3']);
+          const mp3Data = await ffmpeg.readFile('output.mp3');
+          const raw = typeof mp3Data === 'string' ? new TextEncoder().encode(mp3Data) : (mp3Data as Uint8Array);
+          const copy = new Uint8Array(raw.length);
+          copy.set(raw);
+          const mp3Blob = new Blob([copy], { type: 'audio/mpeg' });
+          downloadBlob(mp3Blob, `${project.name || 'مشروع'}.mp3`);
+          ffmpeg.terminate();
+        } catch {
+          // Fallback: download as WAV
+          downloadBlob(wavBlob, `${project.name || 'مشروع'}.wav`);
+          setErrorMsg('تعذّر تحويل إلى MP3 — تم تنزيله كـ WAV');
+        }
+      } else {
+        downloadBlob(wavBlob, `${project.name || 'مشروع'}.wav`);
+      }
+
       setProgress(100);
       setDone(true);
     } catch (err) {
@@ -260,7 +290,7 @@ export default function ExportModal({ onClose }: ExportModalProps) {
     } finally {
       setIsExporting(false);
     }
-  }, [project]);
+  }, [project, selectedFmt]);
 
   const exportVideo = useCallback(async () => {
     setIsExporting(true);

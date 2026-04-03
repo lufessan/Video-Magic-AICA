@@ -3,7 +3,7 @@ import { useEditorStore } from '../../store/editorStore';
 import { EFFECTS_DB, EFFECT_CATEGORIES_LIST, EffectItem } from '../../data/effectsDatabase';
 import { TRANSITIONS_DB, TRANSITION_CATEGORIES_LIST, TransitionItem } from '../../data/transitionsDatabase';
 import { FILTERS_DB, FILTER_CATEGORIES_LIST, FilterItem } from '../../data/filtersDatabase';
-import { Search, Sparkles, ArrowRight, Sliders, ChevronDown, ChevronRight, Flame, Star } from 'lucide-react';
+import { Search, Sparkles, ArrowRight, Sliders, ChevronDown, ChevronRight, Flame, Star, Plus } from 'lucide-react';
 
 type TabType = 'effects' | 'transitions' | 'filters';
 
@@ -121,7 +121,7 @@ function CategorySection<T>({ category, items, defaultOpen = false, renderItem, 
 
 // ─── Main Panel ─────────────────────────────────────────
 export default function EffectsPanel() {
-  const { selectedClipId, updateClip, addClip, project, currentTime } = useEditorStore();
+  const { selectedClipId, updateClip, addClip, addTrack, project, currentTime } = useEditorStore();
   const [activeTab, setActiveTab] = useState<TabType>('effects');
   const [search, setSearch] = useState('');
   const [effectCat, setEffectCat] = useState('الكل');
@@ -185,26 +185,55 @@ export default function EffectsPanel() {
     return groups;
   }, [filteredFilters]);
 
+  // ── Add to Timeline (always adds new clip) ────────────
+  const getOrCreateTrack = useCallback(() => {
+    if (project.tracks.length > 0) return project.tracks[0].id;
+    addTrack('video');
+    return useEditorStore.getState().project.tracks[0]?.id || null;
+  }, [project.tracks, addTrack]);
+
+  const addEffectToTimeline = useCallback((effect: EffectItem) => {
+    const trackId = getOrCreateTrack();
+    if (!trackId) return;
+    addClip(trackId, { type: 'effect', name: effect.name, startTime: currentTime, duration: 3, color: effect.color, filters: [effect.cssFilter || ''] });
+    setAppliedId(effect.id);
+  }, [getOrCreateTrack, addClip, currentTime]);
+
+  const addTransitionToTimeline = useCallback((t: TransitionItem) => {
+    const trackId = getOrCreateTrack();
+    if (!trackId) return;
+    addClip(trackId, { type: 'effect', name: t.name, startTime: currentTime, duration: t.duration || 1, color: t.color, filters: [] });
+    setAppliedId(t.id);
+  }, [getOrCreateTrack, addClip, currentTime]);
+
+  const addFilterToTimeline = useCallback((f: FilterItem) => {
+    const trackId = getOrCreateTrack();
+    if (!trackId) return;
+    addClip(trackId, { type: 'effect', name: f.name, startTime: currentTime, duration: 3, color: f.color, filters: [f.cssFilter] });
+    setAppliedId(f.id);
+  }, [getOrCreateTrack, addClip, currentTime]);
+
   // ── Apply handlers ────────────────────────────────────
   const applyEffect = useCallback((effect: EffectItem) => {
     setAppliedId(effect.id);
     if (selectedClipId) {
       updateClip(selectedClipId, { filters: [effect.cssFilter || effect.id] });
     } else {
-      const track = project.tracks[0];
-      if (track) addClip(track.id, { type: 'effect', name: effect.name, startTime: currentTime, duration: 3, color: effect.color, filters: [effect.cssFilter || ''] });
+      addEffectToTimeline(effect);
     }
-  }, [selectedClipId, updateClip, addClip, project, currentTime]);
+  }, [selectedClipId, updateClip, addEffectToTimeline]);
 
   const applyTransition = useCallback((t: TransitionItem) => {
     setAppliedId(t.id);
     if (selectedClipId) updateClip(selectedClipId, { transition: t.id });
-  }, [selectedClipId, updateClip]);
+    else addTransitionToTimeline(t);
+  }, [selectedClipId, updateClip, addTransitionToTimeline]);
 
   const applyFilter = useCallback((f: FilterItem) => {
     setAppliedId(f.id);
     if (selectedClipId) updateClip(selectedClipId, { filters: [f.cssFilter] });
-  }, [selectedClipId, updateClip]);
+    else addFilterToTimeline(f);
+  }, [selectedClipId, updateClip, addFilterToTimeline]);
 
   // ── Category pills ────────────────────────────────────
   const cats = activeTab === 'effects'
@@ -234,50 +263,77 @@ export default function EffectsPanel() {
     'ألوان': '#f472b6',
   };
 
-  // ── Render item buttons ───────────────────────────────
+  // ── Render item buttons with "+" overlay ─────────────
   const renderEffectBtn = (effect: EffectItem) => (
-    <button
-      key={effect.id}
-      onClick={() => applyEffect(effect)}
-      title={effect.description}
-      className="flex flex-col items-center gap-0.5 rounded-xl p-1 transition-all hover:scale-105 active:scale-95"
-    >
-      <EffectThumb item={effect} isApplied={appliedId === effect.id} />
-      <span className="text-[9px] font-medium text-center leading-tight w-full truncate px-0.5"
-        style={{ color: appliedId === effect.id ? effect.color : 'hsl(var(--foreground))' }}>
-        {effect.name}
-      </span>
-    </button>
+    <div key={effect.id} className="relative group">
+      <button
+        onClick={() => applyEffect(effect)}
+        title={effect.description}
+        className="flex flex-col items-center gap-0.5 rounded-xl p-1 transition-all hover:scale-105 active:scale-95 w-full"
+      >
+        <EffectThumb item={effect} isApplied={appliedId === effect.id} />
+        <span className="text-[9px] font-medium text-center leading-tight w-full truncate px-0.5"
+          style={{ color: appliedId === effect.id ? effect.color : 'hsl(var(--foreground))' }}>
+          {effect.name}
+        </span>
+      </button>
+      <button
+        onClick={(e) => { e.stopPropagation(); addEffectToTimeline(effect); }}
+        className="absolute top-0.5 left-0.5 w-4 h-4 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-all hover:scale-110 z-10"
+        style={{ background: 'hsl(var(--primary))', color: 'white' }}
+        title="أضف إلى التايم لاين"
+      >
+        <Plus size={9} />
+      </button>
+    </div>
   );
 
   const renderTransitionBtn = (t: TransitionItem) => (
-    <button
-      key={t.id}
-      onClick={() => applyTransition(t)}
-      title={t.description}
-      className="flex flex-col items-center gap-0.5 rounded-xl p-1 transition-all hover:scale-105 active:scale-95"
-    >
-      <TransitionThumb item={t} isApplied={appliedId === t.id} />
-      <span className="text-[9px] font-medium text-center leading-tight w-full truncate px-0.5"
-        style={{ color: appliedId === t.id ? t.color : 'hsl(var(--foreground))' }}>
-        {t.name}
-      </span>
-    </button>
+    <div key={t.id} className="relative group">
+      <button
+        onClick={() => applyTransition(t)}
+        title={t.description}
+        className="flex flex-col items-center gap-0.5 rounded-xl p-1 transition-all hover:scale-105 active:scale-95 w-full"
+      >
+        <TransitionThumb item={t} isApplied={appliedId === t.id} />
+        <span className="text-[9px] font-medium text-center leading-tight w-full truncate px-0.5"
+          style={{ color: appliedId === t.id ? t.color : 'hsl(var(--foreground))' }}>
+          {t.name}
+        </span>
+      </button>
+      <button
+        onClick={(e) => { e.stopPropagation(); addTransitionToTimeline(t); }}
+        className="absolute top-0.5 left-0.5 w-4 h-4 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-all hover:scale-110 z-10"
+        style={{ background: '#f43f5e', color: 'white' }}
+        title="أضف إلى التايم لاين"
+      >
+        <Plus size={9} />
+      </button>
+    </div>
   );
 
   const renderFilterBtn = (f: FilterItem) => (
-    <button
-      key={f.id}
-      onClick={() => applyFilter(f)}
-      title={f.description}
-      className="flex flex-col items-center gap-0.5 rounded-xl p-1 transition-all hover:scale-105 active:scale-95"
-    >
-      <EffectThumb item={f as unknown as EffectItem} isApplied={appliedId === f.id} />
-      <span className="text-[9px] font-medium text-center leading-tight w-full truncate px-0.5"
-        style={{ color: appliedId === f.id ? f.color : 'hsl(var(--foreground))' }}>
-        {f.name}
-      </span>
-    </button>
+    <div key={f.id} className="relative group">
+      <button
+        onClick={() => applyFilter(f)}
+        title={f.description}
+        className="flex flex-col items-center gap-0.5 rounded-xl p-1 transition-all hover:scale-105 active:scale-95 w-full"
+      >
+        <EffectThumb item={f as unknown as EffectItem} isApplied={appliedId === f.id} />
+        <span className="text-[9px] font-medium text-center leading-tight w-full truncate px-0.5"
+          style={{ color: appliedId === f.id ? f.color : 'hsl(var(--foreground))' }}>
+          {f.name}
+        </span>
+      </button>
+      <button
+        onClick={(e) => { e.stopPropagation(); addFilterToTimeline(f); }}
+        className="absolute top-0.5 left-0.5 w-4 h-4 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-all hover:scale-110 z-10"
+        style={{ background: '#059669', color: 'white' }}
+        title="أضف إلى التايم لاين"
+      >
+        <Plus size={9} />
+      </button>
+    </div>
   );
 
   const tabs = [

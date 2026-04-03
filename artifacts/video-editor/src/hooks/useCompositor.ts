@@ -81,34 +81,40 @@ function drawClip(
 ) {
   ctx.save();
 
+  // Opacity: stored as 0-100 in store
+  const opacity = clip.opacity !== undefined ? clip.opacity / 100 : 1;
+  ctx.globalAlpha = Math.max(0, Math.min(1, opacity));
+
+  // CSS filter
   const clipFilter = clip.filters?.join(' ') || '';
   if (clipFilter) {
     try { ctx.filter = clipFilter; } catch (_) { /* ignore */ }
   }
 
-  const opacity = clip.opacity !== undefined ? clip.opacity : 1;
-  ctx.globalAlpha = opacity;
+  // Transform values
+  const offsetX = clip.x ?? 0;           // pixel offset from center
+  const offsetY = clip.y ?? 0;           // pixel offset from center
+  const scaleX = clip.scaleX ?? 1;
+  const scaleY = clip.scaleY ?? 1;
+  const rotation = ((clip.rotation ?? 0) * Math.PI) / 180;
+  const flipX = (clip as { flippedX?: boolean }).flippedX ?? false;
+  const flipY = (clip as { flippedY?: boolean }).flippedY ?? false;
 
-  const clipX = clip.x !== undefined ? clip.x : 0;
-  const clipY = clip.y !== undefined ? clip.y : 0;
-  // width/height are stored as percentages (0–100); default to 100% = full frame
-  const clipW = clip.width !== undefined ? clip.width : 100;
-  const clipH = clip.height !== undefined ? clip.height : 100;
-  const absX = (clipX / 100) * canvasW;
-  const absY = (clipY / 100) * canvasH;
-  const absW = (clipW / 100) * canvasW;
-  const absH = (clipH / 100) * canvasH;
+  // Center point in canvas
+  const cx = canvasW / 2 + offsetX;
+  const cy = canvasH / 2 + offsetY;
 
-  // Apply horizontal flip if set
-  if ((clip as { flippedX?: boolean }).flippedX) {
-    ctx.translate(absX + absW, absY);
-    ctx.scale(-1, 1);
-    ctx.translate(-absX, -absY);
-  }
+  // Apply transform around center
+  ctx.translate(cx, cy);
+  if (rotation !== 0) ctx.rotate(rotation);
+  if (flipX) ctx.scale(-1, 1);
+  if (flipY) ctx.scale(1, -1);
+  ctx.translate(-cx, -cy);
 
   if (clip.type === 'text') {
     const sz = clip.fontSize || 48;
-    const scaledSz = (sz / 100) * canvasH;
+    // fontSize stored as 1-200, map to canvas height fraction
+    const scaledSz = (sz / 100) * canvasH * scaleX;
     ctx.font = `bold ${scaledSz}px Cairo, Arial`;
     ctx.fillStyle = clip.fontColor || '#ffffff';
     ctx.textAlign = 'center';
@@ -119,7 +125,7 @@ function drawClip(
     const lineH = scaledSz * 1.3;
     const totalH = lines.length * lineH;
     lines.forEach((line, i) => {
-      ctx.fillText(line, canvasW / 2 + absX, canvasH / 2 + absY - totalH / 2 + i * lineH);
+      ctx.fillText(line, cx, cy - totalH / 2 + i * lineH + lineH / 2);
     });
   } else if (clip.type === 'video' && media?.ready && media.type === 'video') {
     const video = media.element as HTMLVideoElement;
@@ -127,21 +133,33 @@ function drawClip(
     if (Math.abs(video.currentTime - localTime) > 0.1) {
       video.currentTime = localTime;
     }
+    const w = (clip.width !== undefined ? clip.width / 100 : 1) * canvasW * scaleX;
+    const h = (clip.height !== undefined ? clip.height / 100 : 1) * canvasH * scaleY;
+    const x = cx - w / 2;
+    const y = cy - h / 2;
     try {
-      ctx.drawImage(video, absX, absY, absW, absH);
+      ctx.drawImage(video, x, y, w, h);
     } catch (_) {
-      drawFallback(ctx, clip, absX, absY, absW, absH);
+      drawFallback(ctx, clip, x, y, w, h);
     }
   } else if (clip.type === 'image' && media?.ready && media.type === 'image') {
+    const w = (clip.width !== undefined ? clip.width / 100 : 1) * canvasW * scaleX;
+    const h = (clip.height !== undefined ? clip.height / 100 : 1) * canvasH * scaleY;
+    const x = cx - w / 2;
+    const y = cy - h / 2;
     try {
-      ctx.drawImage(media.element as HTMLImageElement, absX, absY, absW, absH);
+      ctx.drawImage(media.element as HTMLImageElement, x, y, w, h);
     } catch (_) {
-      drawFallback(ctx, clip, absX, absY, absW, absH);
+      drawFallback(ctx, clip, x, y, w, h);
     }
   } else if (clip.type === 'effect') {
     drawEffectOverlay(ctx, clip, canvasW, canvasH, time);
   } else {
-    drawFallback(ctx, clip, absX, absY, absW, absH);
+    const w = (clip.width !== undefined ? clip.width / 100 : 1) * canvasW * scaleX;
+    const h = (clip.height !== undefined ? clip.height / 100 : 1) * canvasH * scaleY;
+    const x = cx - w / 2;
+    const y = cy - h / 2;
+    drawFallback(ctx, clip, x, y, w, h);
   }
 
   ctx.restore();
