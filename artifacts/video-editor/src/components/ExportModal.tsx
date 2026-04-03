@@ -178,9 +178,12 @@ export default function ExportModal({ onClose }: ExportModalProps) {
     cancelRef.current = false;
 
     try {
-      // Collect all audio clips from timeline
+      // Collect all audio clips from timeline — check both src and url fields
       const audioClips = project.tracks.flatMap(t =>
-        t.clips.filter(c => (c.type === 'audio' || c.type === 'video') && c.url && !c.audioMuted)
+        t.clips.filter(c => {
+          const mediaUrl = c.src || c.url;
+          return (c.type === 'audio' || c.type === 'video') && mediaUrl && !c.audioMuted;
+        })
       );
 
       if (audioClips.length === 0) {
@@ -197,16 +200,18 @@ export default function ExportModal({ onClose }: ExportModalProps) {
 
       // Load and schedule each audio clip
       const loadPromises = audioClips.map(async (clip) => {
+        const mediaUrl = clip.src || clip.url;
+        if (!mediaUrl) return;
         try {
-          const resp = await fetch(clip.url!);
+          const resp = await fetch(mediaUrl);
           const arrayBuf = await resp.arrayBuffer();
           const audioBuf = await offlineCtx.decodeAudioData(arrayBuf);
-          const src = offlineCtx.createBufferSource();
-          src.buffer = audioBuf;
-          src.connect(offlineCtx.destination);
-          const offset = clip.trimStart ?? 0;
-          const dur = Math.min(clip.duration, audioBuf.duration - offset);
-          src.start(clip.startTime, offset, dur);
+          const srcNode = offlineCtx.createBufferSource();
+          srcNode.buffer = audioBuf;
+          srcNode.connect(offlineCtx.destination);
+          const trimOffset = clip.trimStart ?? 0;
+          const dur = Math.min(clip.duration, audioBuf.duration - trimOffset);
+          srcNode.start(clip.startTime, trimOffset, dur);
         } catch {
           // Skip unloadable clips silently
         }
