@@ -1,0 +1,318 @@
+import { useState, useRef, useEffect } from 'react';
+import { useEditorStore } from '../store/editorStore';
+import {
+  Play, Pause, SkipBack, SkipForward, Volume2, VolumeX,
+  Maximize2, Minimize2, ZoomIn, ZoomOut, RotateCcw, Scissors,
+  Square, Circle, Triangle, Monitor
+} from 'lucide-react';
+
+const formatTime = (seconds: number): string => {
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = Math.floor(seconds % 60);
+  const frames = Math.floor((seconds % 1) * 30);
+  if (h > 0) return `${h}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}:${frames.toString().padStart(2, '0')}`;
+  return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}:${frames.toString().padStart(2, '0')}`;
+};
+
+const ASPECT_RATIOS = [
+  { label: '16:9', value: 16/9 },
+  { label: '9:16', value: 9/16 },
+  { label: '1:1', value: 1 },
+  { label: '4:3', value: 4/3 },
+];
+
+export default function PreviewPanel() {
+  const { currentTime, isPlaying, setCurrentTime, setIsPlaying, isMuted, setMuted, volume, setVolume, project } = useEditorStore();
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [previewZoom, setPreviewZoom] = useState(100);
+  const [aspectRatio, setAspectRatio] = useState(16/9);
+  const [showAspectMenu, setShowAspectMenu] = useState(false);
+  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const playbackStartRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (isPlaying) {
+      playbackStartRef.current = Date.now() - currentTime * 1000;
+      intervalRef.current = setInterval(() => {
+        const elapsed = (Date.now() - playbackStartRef.current) / 1000;
+        if (elapsed >= project.duration) {
+          setIsPlaying(false);
+          setCurrentTime(0);
+        } else {
+          setCurrentTime(elapsed);
+        }
+      }, 33);
+    } else {
+      if (intervalRef.current) clearInterval(intervalRef.current);
+    }
+    return () => { if (intervalRef.current) clearInterval(intervalRef.current); };
+  }, [isPlaying]);
+
+  const togglePlay = () => setIsPlaying(!isPlaying);
+  const skipBackward = () => setCurrentTime(Math.max(0, currentTime - 5));
+  const skipForward = () => setCurrentTime(Math.min(project.duration, currentTime + 5));
+  const goToStart = () => { setCurrentTime(0); setIsPlaying(false); };
+
+  const handleScrub = (e: React.MouseEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const ratio = x / rect.width;
+    setCurrentTime(ratio * project.duration);
+  };
+
+  const totalClips = project.tracks.reduce((acc, t) => acc + t.clips.length, 0);
+
+  return (
+    <div className="flex flex-col flex-1 min-w-0 overflow-hidden">
+      {/* Preview Area */}
+      <div
+        className="flex-1 flex items-center justify-center relative overflow-hidden"
+        style={{ background: '#000' }}
+      >
+        {/* Canvas Preview */}
+        <div
+          className="relative overflow-hidden rounded-lg"
+          style={{
+            width: `${Math.min(previewZoom, 100)}%`,
+            aspectRatio: aspectRatio,
+            maxHeight: '100%',
+            background: 'linear-gradient(135deg, #111 0%, #1a1a2e 50%, #16213e 100%)',
+            boxShadow: '0 0 40px rgba(0,0,0,0.8), 0 0 0 1px rgba(255,255,255,0.05)',
+          }}
+        >
+          {totalClips === 0 ? (
+            /* Empty State */
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3">
+              <div
+                className="w-16 h-16 rounded-2xl flex items-center justify-center float-animation"
+                style={{
+                  background: 'linear-gradient(135deg, hsl(var(--primary) / 0.3), hsl(var(--primary) / 0.1))',
+                  border: '1px solid hsl(var(--primary) / 0.3)',
+                }}
+              >
+                <Monitor size={28} style={{ color: 'hsl(var(--primary))' }} />
+              </div>
+              <div className="text-center">
+                <p className="text-sm font-medium text-white/60">لم يتم إضافة وسائط بعد</p>
+                <p className="text-xs text-white/30 mt-1">اسحب مقاطع الفيديو إلى الخط الزمني</p>
+              </div>
+              {/* Animated decoration */}
+              <div className="absolute inset-0 pointer-events-none overflow-hidden">
+                {[...Array(6)].map((_, i) => (
+                  <div
+                    key={i}
+                    className="absolute w-1 h-1 rounded-full"
+                    style={{
+                      background: `hsl(var(--primary))`,
+                      left: `${15 + i * 14}%`,
+                      top: `${30 + Math.sin(i) * 20}%`,
+                      opacity: 0.4,
+                      animation: `float-up ${2 + i * 0.3}s ease-in-out infinite`,
+                      animationDelay: `${i * 0.3}s`,
+                    }}
+                  />
+                ))}
+              </div>
+            </div>
+          ) : (
+            /* Content Placeholder */
+            <div className="absolute inset-0 flex items-center justify-center">
+              <div className="text-center">
+                <div
+                  className="w-12 h-12 rounded-full mx-auto mb-2 flex items-center justify-center"
+                  style={{ background: 'hsl(var(--primary) / 0.2)' }}
+                >
+                  {isPlaying ? (
+                    <Pause size={20} style={{ color: 'hsl(var(--primary))' }} />
+                  ) : (
+                    <Play size={20} style={{ color: 'hsl(var(--primary))' }} />
+                  )}
+                </div>
+                <p className="text-xs text-white/50">{formatTime(currentTime)}</p>
+              </div>
+            </div>
+          )}
+
+          {/* Time indicator overlay */}
+          {isPlaying && (
+            <div
+              className="absolute bottom-2 left-2 px-2 py-1 rounded text-[10px] font-mono"
+              style={{ background: 'rgba(0,0,0,0.7)', color: 'hsl(var(--primary))' }}
+            >
+              {formatTime(currentTime)}
+            </div>
+          )}
+
+          {/* Safe zone guide */}
+          <div
+            className="absolute inset-[5%] border border-white/10 pointer-events-none"
+            style={{ display: totalClips > 0 ? 'block' : 'none' }}
+          />
+        </div>
+
+        {/* Zoom & Aspect Controls */}
+        <div className="absolute top-3 right-3 flex items-center gap-1">
+          <div className="relative">
+            <button
+              onClick={() => setShowAspectMenu(!showAspectMenu)}
+              className="flex items-center gap-1 px-2 py-1 rounded text-[10px] transition-all"
+              style={{ background: 'rgba(0,0,0,0.7)', color: 'white', border: '1px solid rgba(255,255,255,0.2)' }}
+            >
+              <Monitor size={10} />
+              {ASPECT_RATIOS.find(a => Math.abs(a.value - aspectRatio) < 0.01)?.label || 'نسبة'}
+            </button>
+            {showAspectMenu && (
+              <div
+                className="absolute top-full left-0 mt-1 py-1 rounded-lg overflow-hidden z-50"
+                style={{ background: 'rgba(0,0,0,0.9)', border: '1px solid rgba(255,255,255,0.2)', minWidth: '80px' }}
+              >
+                {ASPECT_RATIOS.map(ar => (
+                  <button
+                    key={ar.label}
+                    onClick={() => { setAspectRatio(ar.value); setShowAspectMenu(false); }}
+                    className="w-full px-3 py-1 text-[10px] text-right hover:bg-white/10 transition-all"
+                    style={{
+                      color: Math.abs(aspectRatio - ar.value) < 0.01 ? 'hsl(var(--primary))' : 'white'
+                    }}
+                  >
+                    {ar.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <button
+            onClick={() => setPreviewZoom(Math.min(100, previewZoom + 10))}
+            className="p-1.5 rounded transition-all hover:bg-white/10"
+            style={{ background: 'rgba(0,0,0,0.7)', color: 'white' }}
+          >
+            <ZoomIn size={12} />
+          </button>
+          <button
+            onClick={() => setPreviewZoom(Math.max(30, previewZoom - 10))}
+            className="p-1.5 rounded transition-all hover:bg-white/10"
+            style={{ background: 'rgba(0,0,0,0.7)', color: 'white' }}
+          >
+            <ZoomOut size={12} />
+          </button>
+        </div>
+      </div>
+
+      {/* Scrubber + Controls */}
+      <div
+        className="px-4 pt-2 pb-3 space-y-2 border-t"
+        style={{
+          background: 'hsl(var(--card))',
+          borderColor: 'hsl(var(--border))',
+        }}
+      >
+        {/* Scrubber */}
+        <div className="flex items-center gap-2">
+          <span className="text-[10px] font-mono text-[hsl(var(--muted-foreground))] w-16 text-right">
+            {formatTime(currentTime)}
+          </span>
+          <div
+            className="flex-1 h-2 rounded-full relative cursor-pointer group"
+            style={{ background: 'hsl(var(--muted))' }}
+            onClick={handleScrub}
+          >
+            {/* Progress */}
+            <div
+              className="absolute right-0 top-0 h-full rounded-full transition-all"
+              style={{
+                width: `${(currentTime / project.duration) * 100}%`,
+                left: 0,
+                background: `linear-gradient(to left, hsl(var(--primary)), hsl(263 75% 50%))`,
+                boxShadow: '0 0 6px hsl(var(--primary) / 0.6)',
+              }}
+            />
+            {/* Thumb */}
+            <div
+              className="absolute top-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full border-2 transition-all group-hover:scale-110"
+              style={{
+                left: `${(currentTime / project.duration) * 100}%`,
+                transform: 'translate(-50%, -50%)',
+                background: 'white',
+                borderColor: 'hsl(var(--primary))',
+                boxShadow: '0 0 8px hsl(var(--primary) / 0.6)',
+              }}
+            />
+          </div>
+          <span className="text-[10px] font-mono text-[hsl(var(--muted-foreground))] w-16">
+            {formatTime(project.duration)}
+          </span>
+        </div>
+
+        {/* Controls */}
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-1">
+            {/* Volume */}
+            <button
+              onClick={() => setMuted(!isMuted)}
+              className="p-1.5 rounded-lg transition-all hover:bg-white/5"
+            >
+              {isMuted ? <VolumeX size={16} className="text-[hsl(var(--muted-foreground))]" /> : <Volume2 size={16} className="text-[hsl(var(--muted-foreground))]" />}
+            </button>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={isMuted ? 0 : volume}
+              onChange={(e) => { setVolume(Number(e.target.value)); if (isMuted) setMuted(false); }}
+              className="w-16 h-1 appearance-none cursor-pointer"
+              style={{
+                background: `linear-gradient(to left, hsl(var(--primary)) ${isMuted ? 0 : volume}%, hsl(var(--secondary)) ${isMuted ? 0 : volume}%)`,
+              }}
+            />
+          </div>
+
+          {/* Main Controls */}
+          <div className="flex items-center gap-2">
+            <button onClick={goToStart} className="p-2 rounded-lg transition-all hover:bg-white/5">
+              <RotateCcw size={14} className="text-[hsl(var(--muted-foreground))]" />
+            </button>
+            <button onClick={skipBackward} className="p-2 rounded-lg transition-all hover:bg-white/5">
+              <SkipBack size={14} className="text-[hsl(var(--muted-foreground))]" />
+            </button>
+
+            {/* Play/Pause */}
+            <button
+              onClick={togglePlay}
+              className="w-10 h-10 rounded-full flex items-center justify-center transition-all hover:scale-105"
+              style={{
+                background: 'linear-gradient(135deg, hsl(var(--primary)), hsl(263 75% 50%))',
+                boxShadow: '0 0 16px hsl(var(--primary) / 0.5)',
+              }}
+            >
+              {isPlaying ? (
+                <Pause size={18} className="text-white" />
+              ) : (
+                <Play size={18} className="text-white mr-0.5" />
+              )}
+            </button>
+
+            <button onClick={skipForward} className="p-2 rounded-lg transition-all hover:bg-white/5">
+              <SkipForward size={14} className="text-[hsl(var(--muted-foreground))]" />
+            </button>
+
+            <button className="p-2 rounded-lg transition-all hover:bg-white/5">
+              <Scissors size={14} className="text-[hsl(var(--muted-foreground))]" />
+            </button>
+          </div>
+
+          {/* Right Controls */}
+          <div className="flex items-center gap-1">
+            <button
+              onClick={() => setIsFullscreen(!isFullscreen)}
+              className="p-1.5 rounded-lg transition-all hover:bg-white/5"
+            >
+              {isFullscreen ? <Minimize2 size={14} className="text-[hsl(var(--muted-foreground))]" /> : <Maximize2 size={14} className="text-[hsl(var(--muted-foreground))]" />}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
