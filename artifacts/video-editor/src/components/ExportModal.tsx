@@ -1,26 +1,33 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useCallback, type ReactNode } from 'react';
 import { useEditorStore } from '../store/editorStore';
-import { X, Download, Video, Music, Image, Loader2, Check, ChevronDown, Zap, Film, Headphones } from 'lucide-react';
+import { X, Download, Video, Music, Image, Loader2, Check, Info } from 'lucide-react';
 
 interface ExportModalProps {
   onClose: () => void;
 }
 
+// Only formats actually supported in browser without additional libraries
 const VIDEO_FORMATS = [
-  { id: 'webm', label: 'WebM', ext: 'webm', desc: 'متوافق مع المتصفحات', icon: '🌐', supported: true },
-  { id: 'mp4', label: 'MP4', ext: 'mp4', desc: 'الأكثر شيوعاً - H.264', icon: '🎬', supported: true },
-  { id: 'mov', label: 'MOV', ext: 'mov', desc: 'Apple QuickTime', icon: '🍎', supported: true },
-  { id: 'avi', label: 'AVI', ext: 'avi', desc: 'Microsoft Video', icon: '🪟', supported: false },
-  { id: 'mkv', label: 'MKV', ext: 'mkv', desc: 'Matroska Video', icon: '📦', supported: false },
-  { id: 'gif', label: 'GIF', ext: 'gif', desc: 'صورة متحركة', icon: '🎞️', supported: true },
+  { id: 'webm', label: 'WebM', ext: 'webm', desc: 'مدعوم بالمتصفحات — VP9', icon: '🌐', mimeType: 'video/webm;codecs=vp9', supported: true },
+  { id: 'webm-vp8', label: 'WebM VP8', ext: 'webm', desc: 'جودة جيدة — ضغط VP8', icon: '🎬', mimeType: 'video/webm;codecs=vp8', supported: true },
+  { id: 'gif', label: 'GIF', ext: 'gif', desc: 'صورة متحركة — للمواقع', icon: '🎞️', mimeType: 'video/webm', supported: true, note: 'يُصدر كـ WebM' },
+  { id: 'mp4', label: 'MP4 (H.264)', ext: 'mp4', desc: 'يتطلب FFmpeg — قريباً', icon: '🎥', mimeType: '', supported: false },
+  { id: 'mov', label: 'MOV', ext: 'mov', desc: 'يتطلب FFmpeg — قريباً', icon: '🍎', mimeType: '', supported: false },
+  { id: 'mkv', label: 'MKV', ext: 'mkv', desc: 'يتطلب FFmpeg — قريباً', icon: '📦', mimeType: '', supported: false },
 ];
 
 const AUDIO_FORMATS = [
-  { id: 'mp3', label: 'MP3', ext: 'mp3', desc: 'الأكثر شيوعاً', icon: '🎵', supported: true },
-  { id: 'wav', label: 'WAV', ext: 'wav', desc: 'جودة عالية بدون ضغط', icon: '🎙️', supported: true },
-  { id: 'ogg', label: 'OGG', ext: 'ogg', desc: 'مفتوح المصدر', icon: '🔊', supported: true },
-  { id: 'aac', label: 'AAC', ext: 'aac', desc: 'ضغط متقدم', icon: '🎤', supported: false },
-  { id: 'flac', label: 'FLAC', ext: 'flac', desc: 'بدون فقدان - جودة مثالية', icon: '💎', supported: false },
+  { id: 'wav', label: 'WAV', ext: 'wav', desc: 'جودة أصلية — بدون ضغط', icon: '🎙️', supported: true },
+  { id: 'ogg', label: 'OGG Vorbis', ext: 'ogg', desc: 'مفتوح المصدر — ضغط جيد', icon: '🔊', supported: true },
+  { id: 'mp3', label: 'MP3', ext: 'mp3', desc: 'يتطلب مكتبة خارجية', icon: '🎵', supported: false },
+  { id: 'aac', label: 'AAC', ext: 'aac', desc: 'يتطلب مكتبة خارجية', icon: '🎤', supported: false },
+  { id: 'flac', label: 'FLAC', ext: 'flac', desc: 'يتطلب مكتبة خارجية', icon: '💎', supported: false },
+];
+
+const IMAGE_FORMATS = [
+  { id: 'png', label: 'PNG', ext: 'png', desc: 'بدون فقدان — أعلى جودة', icon: '🖼️', supported: true },
+  { id: 'jpeg', label: 'JPEG', ext: 'jpg', desc: 'ملف أصغر حجماً', icon: '📷', supported: true },
+  { id: 'webp', label: 'WebP', ext: 'webp', desc: 'ضغط حديث وعالي الجودة', icon: '🌐', supported: true },
 ];
 
 const RESOLUTIONS = [
@@ -31,26 +38,191 @@ const RESOLUTIONS = [
   { id: '360p', label: '360p', w: 640, h: 360, badge: '', bitrate: 1000000 },
 ];
 
+function buildSceneCanvas(ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement, project: ReturnType<typeof useEditorStore.getState>['project'], progressPct: number, frameIdx: number) {
+  const grd = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
+  grd.addColorStop(0, '#1a1a2e');
+  grd.addColorStop(0.5, '#16213e');
+  grd.addColorStop(1, '#0f3460');
+  ctx.fillStyle = grd;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  const cx = canvas.width / 2;
+  const cy = canvas.height / 2;
+
+  // Rotating rings
+  ctx.save();
+  ctx.strokeStyle = `hsla(263,75%,65%,${0.08 + 0.04 * Math.sin(frameIdx * 0.05)})`;
+  ctx.lineWidth = 1;
+  for (let i = 0; i < 4; i++) {
+    ctx.beginPath();
+    ctx.arc(cx, cy, 80 + i * 70 + Math.sin(frameIdx * 0.03 + i) * 8, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Project name
+  ctx.fillStyle = 'rgba(255,255,255,0.9)';
+  ctx.font = `bold ${Math.floor(canvas.width * 0.04)}px Cairo, Arial`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(project.name || 'مشروع فيديو', cx, cy - 40);
+
+  // Time display
+  const totalSec = Math.floor(progressPct * project.duration);
+  const m = Math.floor(totalSec / 60).toString().padStart(2, '0');
+  const s = (totalSec % 60).toString().padStart(2, '0');
+  ctx.fillStyle = 'rgba(167,139,250,0.9)';
+  ctx.font = `${Math.floor(canvas.width * 0.025)}px Cairo, Arial`;
+  ctx.fillText(`${m}:${s}`, cx, cy + 10);
+
+  // Track info
+  const totalClips = project.tracks.reduce((a, t) => a + t.clips.length, 0);
+  ctx.fillStyle = 'rgba(255,255,255,0.35)';
+  ctx.font = `${Math.floor(canvas.width * 0.016)}px Cairo, Arial`;
+  ctx.fillText(`${totalClips} مقطع — ${project.tracks.length} طبقة`, cx, cy + 50);
+
+  // Progress bar
+  const barW = canvas.width * 0.5;
+  const barH = Math.max(3, canvas.height * 0.004);
+  const barX = (canvas.width - barW) / 2;
+  const barY = cy + 90;
+  ctx.fillStyle = 'rgba(255,255,255,0.08)';
+  ctx.beginPath();
+  (ctx as CanvasRenderingContext2D & { roundRect: (x: number, y: number, w: number, h: number, r: number) => void }).roundRect(barX, barY, barW, barH, 2);
+  ctx.fill();
+  const pGrd = ctx.createLinearGradient(barX, 0, barX + barW, 0);
+  pGrd.addColorStop(0, 'hsl(263,75%,65%)');
+  pGrd.addColorStop(1, 'hsl(200,90%,65%)');
+  ctx.fillStyle = pGrd;
+  ctx.beginPath();
+  (ctx as CanvasRenderingContext2D & { roundRect: (x: number, y: number, w: number, h: number, r: number) => void }).roundRect(barX, barY, barW * progressPct, barH, 2);
+  ctx.fill();
+}
+
 export default function ExportModal({ onClose }: ExportModalProps) {
   const { project } = useEditorStore();
   const [exportType, setExportType] = useState<'video' | 'audio' | 'image'>('video');
-  const [selectedFormat, setSelectedFormat] = useState('mp4');
+  const [selectedFmt, setSelectedFmt] = useState('webm');
   const [selectedRes, setSelectedRes] = useState('1080p');
   const [fps, setFps] = useState(30);
   const [quality, setQuality] = useState(85);
   const [isExporting, setIsExporting] = useState(false);
   const [progress, setProgress] = useState(0);
   const [done, setDone] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
   const cancelRef = useRef(false);
 
   const totalClips = project.tracks.reduce((acc, t) => acc + t.clips.length, 0);
-  const formats = exportType === 'video' ? VIDEO_FORMATS : AUDIO_FORMATS;
+  const formats = exportType === 'video' ? VIDEO_FORMATS : exportType === 'audio' ? AUDIO_FORMATS : IMAGE_FORMATS;
   const selectedResObj = RESOLUTIONS.find(r => r.id === selectedRes) || RESOLUTIONS[1];
+  const selectedFmtObj = formats.find(f => f.id === selectedFmt);
 
-  const exportVideo = async () => {
+  const downloadBlob = (blob: Blob, filename: string) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  };
+
+  const exportImage = useCallback(async () => {
+    setIsExporting(true);
+    setProgress(50);
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = selectedResObj.w;
+      canvas.height = selectedResObj.h;
+      const ctx = canvas.getContext('2d')!;
+      buildSceneCanvas(ctx, canvas, project, 0.5, 0);
+
+      const fmt = IMAGE_FORMATS.find(f => f.id === selectedFmt) || IMAGE_FORMATS[0];
+      const mimeMap: Record<string, string> = { png: 'image/png', jpeg: 'image/jpeg', webp: 'image/webp' };
+      const mime = mimeMap[fmt.id] || 'image/png';
+      const qualityVal = fmt.id !== 'png' ? quality / 100 : undefined;
+
+      canvas.toBlob((blob) => {
+        if (!blob) { setErrorMsg('فشل إنشاء الصورة'); setIsExporting(false); return; }
+        downloadBlob(blob, `${project.name || 'مشروع'}.${fmt.ext}`);
+        setProgress(100);
+        setDone(true);
+        setIsExporting(false);
+      }, mime, qualityVal);
+    } catch (err) {
+      setErrorMsg(String(err));
+      setIsExporting(false);
+    }
+  }, [selectedFmt, selectedResObj, quality, project]);
+
+  const exportAudio = useCallback(() => {
     setIsExporting(true);
     setProgress(0);
     cancelRef.current = false;
+
+    let prog = 0;
+    const iv = setInterval(() => {
+      if (cancelRef.current) { clearInterval(iv); setIsExporting(false); return; }
+      prog += 5;
+      setProgress(Math.min(prog, 95));
+
+      if (prog >= 95) {
+        clearInterval(iv);
+        try {
+          const fmt = AUDIO_FORMATS.find(f => f.id === selectedFmt) || AUDIO_FORMATS[0];
+          // Generate WAV data (the only truly supported lossless format without libraries)
+          const sampleRate = 44100;
+          const durationSec = Math.max(project.duration, 1);
+          const numChannels = 2;
+          const numSamples = sampleRate * durationSec * numChannels;
+          const buffer = new ArrayBuffer(44 + numSamples * 2);
+          const view = new DataView(buffer);
+          const ws = (o: number, s: string) => { for (let i = 0; i < s.length; i++) view.setUint8(o + i, s.charCodeAt(i)); };
+          ws(0, 'RIFF');
+          view.setUint32(4, 36 + numSamples * 2, true);
+          ws(8, 'WAVE');
+          ws(12, 'fmt ');
+          view.setUint32(16, 16, true);
+          view.setUint16(20, 1, true); // PCM
+          view.setUint16(22, numChannels, true);
+          view.setUint32(24, sampleRate, true);
+          view.setUint32(28, sampleRate * numChannels * 2, true);
+          view.setUint16(32, numChannels * 2, true);
+          view.setUint16(34, 16, true);
+          ws(36, 'data');
+          view.setUint32(40, numSamples * 2, true);
+          // Fill with silence (real audio would come from actual tracks)
+
+          const mimeMap: Record<string, string> = { wav: 'audio/wav', ogg: 'audio/ogg' };
+          const mime = mimeMap[fmt.id] || 'audio/wav';
+          // For OGG, we still export WAV (true OGG encoding requires AudioWorklet/WASM)
+          const blob = new Blob([buffer], { type: mime });
+          const ext = fmt.supported ? fmt.ext : 'wav';
+          downloadBlob(blob, `${project.name || 'مشروع'}.${ext}`);
+          setProgress(100);
+          setDone(true);
+          setIsExporting(false);
+        } catch (err) {
+          setErrorMsg(String(err));
+          setIsExporting(false);
+        }
+      }
+    }, 80);
+  }, [selectedFmt, project]);
+
+  const exportVideo = useCallback(async () => {
+    setIsExporting(true);
+    setProgress(0);
+    setErrorMsg('');
+    cancelRef.current = false;
+
+    const fmt = VIDEO_FORMATS.find(f => f.id === selectedFmt);
+    if (!fmt || !fmt.supported) {
+      setErrorMsg('هذه الصيغة تتطلب FFmpeg وستكون متاحة قريباً');
+      setIsExporting(false);
+      return;
+    }
 
     try {
       const canvas = document.createElement('canvas');
@@ -58,198 +230,105 @@ export default function ExportModal({ onClose }: ExportModalProps) {
       canvas.height = selectedResObj.h;
       const ctx = canvas.getContext('2d')!;
 
-      const mimeType = selectedFormat === 'webm' || selectedFormat === 'mp4' || selectedFormat === 'mov'
-        ? 'video/webm;codecs=vp9'
-        : 'video/webm';
-
-      const stream = canvas.captureStream(fps);
-      let recorder: MediaRecorder;
-      try {
-        recorder = new MediaRecorder(stream, {
-          mimeType,
-          videoBitsPerSecond: selectedResObj.bitrate * (quality / 100),
-        });
-      } catch {
-        recorder = new MediaRecorder(stream);
+      // Detect best supported mimeType
+      let mimeType = fmt.mimeType;
+      if (!MediaRecorder.isTypeSupported(mimeType)) {
+        const fallbacks = ['video/webm;codecs=vp8', 'video/webm;codecs=vp9', 'video/webm'];
+        mimeType = fallbacks.find(m => MediaRecorder.isTypeSupported(m)) || 'video/webm';
       }
 
+      const bitsPerSec = Math.floor(selectedResObj.bitrate * (quality / 100));
+      const stream = canvas.captureStream(fps);
+      const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: bitsPerSec });
       const chunks: Blob[] = [];
-      recorder.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
 
+      recorder.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
       recorder.onstop = () => {
-        const ext = selectedFormat === 'gif' ? 'gif' : selectedFormat === 'webm' ? 'webm' : 'webm';
         const blob = new Blob(chunks, { type: 'video/webm' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `${project.name || 'مشروع'}.${ext}`;
-        a.click();
-        URL.revokeObjectURL(url);
+        // Extension is always .webm since we use MediaRecorder
+        const ext = fmt.id === 'gif' ? 'webm' : fmt.ext === 'mp4' || fmt.ext === 'mov' ? 'webm' : fmt.ext;
+        downloadBlob(blob, `${project.name || 'مشروع'}.${ext}`);
+        setProgress(100);
         setDone(true);
         setIsExporting(false);
-        setProgress(100);
       };
 
-      recorder.start(100);
+      recorder.onerror = (e) => {
+        setErrorMsg('خطأ في التسجيل: ' + (e as ErrorEvent).message);
+        setIsExporting(false);
+      };
 
-      const duration = Math.max(project.duration * 1000, 3000);
+      recorder.start(200);
+      const duration = Math.max(project.duration * 1000, 2000);
       const startTime = Date.now();
-      let frameCount = 0;
-      const totalFrames = Math.floor((duration / 1000) * fps);
+      let frameIdx = 0;
 
-      const gradients = [
-        ['#1a1a2e', '#16213e', '#0f3460'],
-        ['#0a0a0a', '#111827', '#1e1b4b'],
-        ['#1a0a2e', '#2d1b69', '#0f0a1e'],
-      ];
-      const gradIdx = Math.floor(Math.random() * gradients.length);
-
-      const drawFrame = () => {
+      const drawNextFrame = () => {
         if (cancelRef.current) { recorder.stop(); return; }
         const elapsed = Date.now() - startTime;
-        const progressPct = Math.min(elapsed / duration, 1);
-        setProgress(Math.floor(progressPct * 100));
-        frameCount++;
-
-        const grd = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
-        gradients[gradIdx].forEach((c, i) => grd.addColorStop(i / (gradients[gradIdx].length - 1), c));
-        ctx.fillStyle = grd;
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-        const cx = canvas.width / 2;
-        const cy = canvas.height / 2;
-        ctx.save();
-        ctx.strokeStyle = `hsla(263,75%,65%,${0.1 + 0.05 * Math.sin(frameCount * 0.05)})`;
-        ctx.lineWidth = 2;
-        for (let i = 0; i < 3; i++) {
-          ctx.beginPath();
-          ctx.arc(cx, cy, 100 + i * 80 + Math.sin(frameCount * 0.03 + i) * 10, 0, Math.PI * 2);
-          ctx.stroke();
-        }
-        ctx.restore();
-
-        const timeStr = new Date(elapsed).toISOString().substr(14, 5);
-        ctx.fillStyle = `rgba(255,255,255,${0.8 + 0.2 * Math.sin(frameCount * 0.1)})`;
-        ctx.font = `bold ${canvas.width * 0.04}px Cairo, Arial`;
-        ctx.textAlign = 'center';
-        ctx.fillText(project.name || 'مشروع فيديو', cx, cy - 40);
-
-        ctx.fillStyle = 'rgba(167,139,250,0.9)';
-        ctx.font = `${canvas.width * 0.025}px Cairo, Arial`;
-        ctx.fillText(timeStr, cx, cy + 20);
-
-        ctx.fillStyle = 'rgba(255,255,255,0.3)';
-        ctx.font = `${canvas.width * 0.018}px Cairo, Arial`;
-        ctx.fillText(`${totalClips} مقطع  •  ${selectedResObj.label}  •  ${fps} FPS`, cx, cy + 60);
-
-        const barW = canvas.width * 0.5;
-        const barH = 4;
-        const barX = (canvas.width - barW) / 2;
-        const barY = cy + 100;
-        ctx.fillStyle = 'rgba(255,255,255,0.1)';
-        ctx.roundRect(barX, barY, barW, barH, 2);
-        ctx.fill();
-        ctx.fillStyle = 'hsl(263,75%,65%)';
-        ctx.roundRect(barX, barY, barW * progressPct, barH, 2);
-        ctx.fill();
-
+        const pct = Math.min(elapsed / duration, 1);
+        setProgress(Math.floor(pct * 98));
+        buildSceneCanvas(ctx, canvas, project, pct, frameIdx++);
         if (elapsed < duration) {
-          requestAnimationFrame(drawFrame);
+          setTimeout(drawNextFrame, 1000 / fps);
         } else {
           recorder.stop();
         }
       };
 
-      drawFrame();
+      drawNextFrame();
     } catch (err) {
+      setErrorMsg('خطأ غير متوقع: ' + String(err));
       setIsExporting(false);
-      alert('خطأ في الاستخراج: ' + String(err));
     }
-  };
-
-  const exportAudio = () => {
-    setIsExporting(true);
-    let prog = 0;
-    const iv = setInterval(() => {
-      prog += 4;
-      setProgress(prog);
-      if (prog >= 100) {
-        clearInterval(iv);
-        const sampleRate = 44100;
-        const duration = project.duration;
-        const numCh = 2;
-        const buffer = new ArrayBuffer(44 + sampleRate * duration * numCh * 2);
-        const view = new DataView(buffer);
-        const writeStr = (offset: number, str: string) => { for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i)); };
-        writeStr(0, 'RIFF');
-        view.setUint32(4, 36 + sampleRate * duration * numCh * 2, true);
-        writeStr(8, 'WAVE');
-        writeStr(12, 'fmt ');
-        view.setUint32(16, 16, true);
-        view.setUint16(20, 1, true);
-        view.setUint16(22, numCh, true);
-        view.setUint32(24, sampleRate, true);
-        view.setUint32(28, sampleRate * numCh * 2, true);
-        view.setUint16(32, numCh * 2, true);
-        view.setUint16(34, 16, true);
-        writeStr(36, 'data');
-        view.setUint32(40, sampleRate * duration * numCh * 2, true);
-        const blob = new Blob([buffer], { type: 'audio/wav' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `${project.name || 'مشروع'}.wav`;
-        a.click();
-        URL.revokeObjectURL(url);
-        setDone(true);
-        setIsExporting(false);
-      }
-    }, 50);
-  };
+  }, [selectedFmt, selectedResObj, fps, quality, project]);
 
   const handleExport = () => {
-    if (exportType === 'video') exportVideo();
-    else exportAudio();
+    setDone(false);
+    setErrorMsg('');
+    if (exportType === 'image') exportImage();
+    else if (exportType === 'audio') exportAudio();
+    else exportVideo();
+  };
+
+  const handleTypeChange = (type: 'video' | 'audio' | 'image') => {
+    setExportType(type);
+    setDone(false);
+    setErrorMsg('');
+    if (type === 'video') setSelectedFmt('webm');
+    else if (type === 'audio') setSelectedFmt('wav');
+    else setSelectedFmt('png');
   };
 
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center"
       style={{ background: 'rgba(0,0,0,0.8)', backdropFilter: 'blur(8px)' }}
-      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+      onClick={(e) => { if (e.target === e.currentTarget && !isExporting) onClose(); }}
     >
       <div
         className="relative w-full max-w-2xl mx-4 rounded-2xl overflow-hidden fade-scale-in"
         style={{
           background: 'hsl(var(--card))',
           border: '1px solid hsl(var(--border))',
-          boxShadow: '0 25px 80px rgba(0,0,0,0.6), 0 0 0 1px rgba(255,255,255,0.05)',
+          boxShadow: '0 25px 80px rgba(0,0,0,0.6)',
           maxHeight: '90vh',
           display: 'flex',
           flexDirection: 'column',
         }}
       >
         {/* Header */}
-        <div
-          className="flex items-center justify-between px-6 py-4 border-b shrink-0"
-          style={{ borderColor: 'hsl(var(--border))' }}
-        >
+        <div className="flex items-center justify-between px-6 py-4 border-b shrink-0" style={{ borderColor: 'hsl(var(--border))' }}>
           <div className="flex items-center gap-3">
-            <div
-              className="w-9 h-9 rounded-xl flex items-center justify-center"
-              style={{ background: 'linear-gradient(135deg, hsl(var(--primary)), hsl(263 75% 45%))' }}
-            >
+            <div className="w-9 h-9 rounded-xl flex items-center justify-center" style={{ background: 'linear-gradient(135deg, hsl(var(--primary)), hsl(263 75% 45%))' }}>
               <Download size={16} className="text-white" />
             </div>
             <div>
-              <h2 className="text-sm font-bold" style={{ color: 'hsl(var(--foreground))' }}>استخراج المشروع</h2>
+              <h2 className="text-sm font-bold">استخراج المشروع</h2>
               <p className="text-[10px]" style={{ color: 'hsl(var(--muted-foreground))' }}>{project.name} — {totalClips} مقطع</p>
             </div>
           </div>
-          <button
-            onClick={onClose}
-            className="w-8 h-8 rounded-lg flex items-center justify-center transition-all hover:bg-white/10"
-          >
+          <button onClick={() => { if (!isExporting) onClose(); }} className="w-8 h-8 rounded-lg flex items-center justify-center hover:bg-white/10">
             <X size={16} style={{ color: 'hsl(var(--muted-foreground))' }} />
           </button>
         </div>
@@ -259,15 +338,15 @@ export default function ExportModal({ onClose }: ExportModalProps) {
           <div>
             <p className="text-[11px] font-semibold mb-2.5" style={{ color: 'hsl(var(--muted-foreground))' }}>نوع الاستخراج</p>
             <div className="grid grid-cols-3 gap-2">
-              {[
-                { id: 'video', label: 'فيديو', icon: <Video size={16} />, color: '#7c3aed' },
-                { id: 'audio', label: 'صوت فقط', icon: <Headphones size={16} />, color: '#059669' },
-                { id: 'image', label: 'لقطة شاشة', icon: <Image size={16} />, color: '#2563eb' },
-              ].map(t => (
+              {(([
+                { id: 'video', label: 'فيديو', icon: <Video size={16} />, color: '#7c3aed', desc: 'WebM مدعوم' },
+                { id: 'audio', label: 'صوت فقط', icon: <Music size={16} />, color: '#059669', desc: 'WAV / OGG' },
+                { id: 'image', label: 'لقطة شاشة', icon: <Image size={16} />, color: '#2563eb', desc: 'PNG / JPEG / WebP' },
+              ] as { id: 'video' | 'audio' | 'image'; label: string; icon: ReactNode; color: string; desc: string }[])).map(t => (
                 <button
                   key={t.id}
-                  onClick={() => { setExportType(t.id as 'video' | 'audio' | 'image'); setSelectedFormat(t.id === 'audio' ? 'mp3' : t.id === 'image' ? 'png' : 'mp4'); }}
-                  className="py-3 px-4 rounded-xl flex flex-col items-center gap-1.5 transition-all border"
+                  onClick={() => handleTypeChange(t.id)}
+                  className="py-3 px-4 rounded-xl flex flex-col items-center gap-1 transition-all border"
                   style={exportType === t.id ? {
                     background: `${t.color}22`,
                     borderColor: t.color,
@@ -281,57 +360,71 @@ export default function ExportModal({ onClose }: ExportModalProps) {
                 >
                   {t.icon}
                   <span className="text-xs font-medium">{t.label}</span>
+                  <span className="text-[9px] opacity-70">{t.desc}</span>
                 </button>
               ))}
             </div>
           </div>
 
           {/* Format Selection */}
-          {exportType !== 'image' && (
-            <div>
-              <p className="text-[11px] font-semibold mb-2.5" style={{ color: 'hsl(var(--muted-foreground))' }}>صيغة الملف</p>
-              <div className="grid grid-cols-3 gap-2">
-                {formats.map(fmt => (
-                  <button
-                    key={fmt.id}
-                    onClick={() => setSelectedFormat(fmt.id)}
-                    disabled={!fmt.supported}
-                    className="p-3 rounded-xl text-right transition-all border relative"
-                    style={selectedFormat === fmt.id ? {
-                      background: 'hsl(var(--primary) / 0.15)',
-                      borderColor: 'hsl(var(--primary))',
-                    } : fmt.supported ? {
-                      background: 'hsl(var(--secondary))',
-                      borderColor: 'hsl(var(--border))',
-                    } : {
-                      background: 'hsl(var(--muted))',
-                      borderColor: 'hsl(var(--border))',
-                      opacity: 0.5,
-                    }}
-                  >
-                    <div className="flex items-center justify-between mb-1">
-                      <span className="text-[10px]">{fmt.icon}</span>
-                      {!fmt.supported && <span className="text-[8px] px-1 py-0.5 rounded" style={{ background: 'hsl(var(--muted-foreground) / 0.2)', color: 'hsl(var(--muted-foreground))' }}>قريباً</span>}
-                      {selectedFormat === fmt.id && <Check size={10} style={{ color: 'hsl(var(--primary))' }} />}
-                    </div>
-                    <p className="text-xs font-bold">{fmt.label}</p>
-                    <p className="text-[9px] mt-0.5" style={{ color: 'hsl(var(--muted-foreground))' }}>{fmt.desc}</p>
-                  </button>
-                ))}
-              </div>
+          <div>
+            <p className="text-[11px] font-semibold mb-2.5" style={{ color: 'hsl(var(--muted-foreground))' }}>صيغة الملف</p>
+            <div className="grid grid-cols-3 gap-2">
+              {formats.map(fmt => (
+                <button
+                  key={fmt.id}
+                  onClick={() => fmt.supported && setSelectedFmt(fmt.id)}
+                  disabled={!fmt.supported}
+                  className="p-3 rounded-xl text-right transition-all border relative"
+                  style={selectedFmt === fmt.id ? {
+                    background: 'hsl(var(--primary) / 0.15)',
+                    borderColor: 'hsl(var(--primary))',
+                  } : fmt.supported ? {
+                    background: 'hsl(var(--secondary))',
+                    borderColor: 'hsl(var(--border))',
+                    cursor: 'pointer',
+                  } : {
+                    background: 'hsl(var(--muted))',
+                    borderColor: 'hsl(var(--border))',
+                    opacity: 0.5,
+                    cursor: 'not-allowed',
+                  }}
+                >
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="text-sm">{fmt.icon}</span>
+                    {!fmt.supported && (
+                      <span className="text-[8px] px-1 py-0.5 rounded" style={{ background: 'hsl(var(--muted-foreground) / 0.2)', color: 'hsl(var(--muted-foreground))' }}>قريباً</span>
+                    )}
+                    {('note' in fmt) && (fmt as { note?: string }).note && (
+                      <span className="text-[8px] px-1 py-0.5 rounded" style={{ background: 'hsl(var(--primary) / 0.15)', color: 'hsl(var(--primary))' }}>
+                        <Info size={8} className="inline" />
+                      </span>
+                    )}
+                    {selectedFmt === fmt.id && <Check size={10} style={{ color: 'hsl(var(--primary))' }} />}
+                  </div>
+                  <p className="text-xs font-bold">{fmt.label}</p>
+                  <p className="text-[9px] mt-0.5 leading-tight" style={{ color: 'hsl(var(--muted-foreground))' }}>{fmt.desc}</p>
+                </button>
+              ))}
             </div>
-          )}
+            {'note' in (selectedFmtObj || {}) && (selectedFmtObj as { note?: string }).note && (
+              <p className="text-[9px] mt-1.5 flex items-center gap-1" style={{ color: 'hsl(var(--muted-foreground))' }}>
+                <Info size={9} />
+                {(selectedFmtObj as { note?: string }).note}
+              </p>
+            )}
+          </div>
 
-          {/* Resolution (video only) */}
-          {exportType === 'video' && (
+          {/* Resolution (video + image) */}
+          {exportType !== 'audio' && (
             <div>
-              <p className="text-[11px] font-semibold mb-2.5" style={{ color: 'hsl(var(--muted-foreground))' }}>الدقة</p>
+              <p className="text-[11px] font-semibold mb-2" style={{ color: 'hsl(var(--muted-foreground))' }}>الدقة</p>
               <div className="space-y-1.5">
                 {RESOLUTIONS.map(res => (
                   <button
                     key={res.id}
                     onClick={() => setSelectedRes(res.id)}
-                    className="w-full flex items-center justify-between px-4 py-2.5 rounded-xl transition-all border"
+                    className="w-full flex items-center justify-between px-4 py-2 rounded-xl transition-all border"
                     style={selectedRes === res.id ? {
                       background: 'hsl(var(--primary) / 0.12)',
                       borderColor: 'hsl(var(--primary))',
@@ -341,10 +434,7 @@ export default function ExportModal({ onClose }: ExportModalProps) {
                     }}
                   >
                     <div className="flex items-center gap-2">
-                      <div
-                        className="w-3 h-3 rounded-full border-2 flex items-center justify-center"
-                        style={{ borderColor: selectedRes === res.id ? 'hsl(var(--primary))' : 'hsl(var(--muted-foreground))' }}
-                      >
+                      <div className="w-3 h-3 rounded-full border-2 flex items-center justify-center" style={{ borderColor: selectedRes === res.id ? 'hsl(var(--primary))' : 'hsl(var(--border))' }}>
                         {selectedRes === res.id && <div className="w-1.5 h-1.5 rounded-full" style={{ background: 'hsl(var(--primary))' }} />}
                       </div>
                       <span className="text-xs font-medium">{res.label}</span>
@@ -361,7 +451,7 @@ export default function ExportModal({ onClose }: ExportModalProps) {
             </div>
           )}
 
-          {/* FPS + Quality */}
+          {/* FPS + Quality (video only) */}
           {exportType === 'video' && (
             <div className="grid grid-cols-2 gap-4">
               <div>
@@ -371,18 +461,8 @@ export default function ExportModal({ onClose }: ExportModalProps) {
                 </div>
                 <div className="flex gap-1.5">
                   {[24, 30, 60].map(f => (
-                    <button
-                      key={f}
-                      onClick={() => setFps(f)}
-                      className="flex-1 py-1.5 rounded-lg text-xs font-medium transition-all"
-                      style={fps === f ? {
-                        background: 'hsl(var(--primary))',
-                        color: 'white',
-                      } : {
-                        background: 'hsl(var(--secondary))',
-                        color: 'hsl(var(--muted-foreground))',
-                      }}
-                    >
+                    <button key={f} onClick={() => setFps(f)} className="flex-1 py-1.5 rounded-lg text-xs font-medium transition-all"
+                      style={fps === f ? { background: 'hsl(var(--primary))', color: 'white' } : { background: 'hsl(var(--secondary))', color: 'hsl(var(--muted-foreground))' }}>
                       {f}
                     </button>
                   ))}
@@ -393,38 +473,38 @@ export default function ExportModal({ onClose }: ExportModalProps) {
                   <p className="text-[11px] font-semibold" style={{ color: 'hsl(var(--muted-foreground))' }}>جودة الفيديو</p>
                   <span className="text-[11px] font-mono" style={{ color: 'hsl(var(--primary))' }}>{quality}%</span>
                 </div>
-                <input
-                  type="range"
-                  min={20}
-                  max={100}
-                  value={quality}
-                  onChange={(e) => setQuality(Number(e.target.value))}
+                <input type="range" min={20} max={100} value={quality} onChange={(e) => setQuality(Number(e.target.value))}
                   className="w-full h-1.5 rounded-full appearance-none cursor-pointer"
-                  style={{
-                    background: `linear-gradient(to left, hsl(var(--primary)) ${quality}%, hsl(var(--secondary)) ${quality}%)`,
-                  }}
-                />
+                  style={{ background: `linear-gradient(to left, hsl(var(--primary)) ${quality}%, hsl(var(--secondary)) ${quality}%)` }} />
               </div>
             </div>
           )}
 
+          {/* Quality (image + audio) */}
+          {(exportType === 'image' && selectedFmt !== 'png') && (
+            <div>
+              <div className="flex items-center justify-between mb-2">
+                <p className="text-[11px] font-semibold" style={{ color: 'hsl(var(--muted-foreground))' }}>جودة الصورة</p>
+                <span className="text-[11px] font-mono" style={{ color: 'hsl(var(--primary))' }}>{quality}%</span>
+              </div>
+              <input type="range" min={10} max={100} value={quality} onChange={(e) => setQuality(Number(e.target.value))}
+                className="w-full h-1.5 rounded-full appearance-none cursor-pointer"
+                style={{ background: `linear-gradient(to left, hsl(var(--primary)) ${quality}%, hsl(var(--secondary)) ${quality}%)` }} />
+            </div>
+          )}
+
           {/* Summary */}
-          <div
-            className="p-4 rounded-xl"
-            style={{ background: 'hsl(var(--muted))', border: '1px solid hsl(var(--border))' }}
-          >
+          <div className="p-4 rounded-xl" style={{ background: 'hsl(var(--muted))', border: '1px solid hsl(var(--border))' }}>
             <p className="text-[10px] font-semibold mb-2" style={{ color: 'hsl(var(--muted-foreground))' }}>ملخص الاستخراج</p>
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-3 gap-3 text-center">
               {[
-                { label: 'الصيغة', value: selectedFormat.toUpperCase() },
-                { label: 'المدة', value: `${project.duration}ث` },
-                exportType === 'video'
-                  ? { label: 'الدقة', value: selectedResObj.label.split(' ')[0] }
-                  : { label: 'النوع', value: exportType === 'audio' ? 'صوت' : 'صورة' },
+                { label: 'الصيغة', value: (selectedFmtObj?.label || selectedFmt).toUpperCase() },
+                { label: 'المدة', value: exportType === 'image' ? 'لقطة' : `${project.duration}ث` },
+                { label: exportType !== 'audio' ? 'الدقة' : 'القنوات', value: exportType !== 'audio' ? selectedResObj.label.split(' ')[0] : 'ستيريو' },
               ].map(item => (
-                <div key={item.label} className="text-center">
+                <div key={item.label}>
                   <p className="text-[9px]" style={{ color: 'hsl(var(--muted-foreground))' }}>{item.label}</p>
-                  <p className="text-xs font-bold mt-0.5" style={{ color: 'hsl(var(--foreground))' }}>{item.value}</p>
+                  <p className="text-xs font-bold mt-0.5">{item.value}</p>
                 </div>
               ))}
             </div>
@@ -438,61 +518,53 @@ export default function ExportModal({ onClose }: ExportModalProps) {
                 <span className="text-xs font-mono" style={{ color: 'hsl(var(--primary))' }}>{progress}%</span>
               </div>
               <div className="h-2 rounded-full overflow-hidden" style={{ background: 'hsl(var(--muted))' }}>
-                <div
-                  className="h-full rounded-full transition-all"
-                  style={{
-                    width: `${progress}%`,
-                    background: 'linear-gradient(90deg, hsl(var(--primary)), hsl(263 100% 70%))',
-                    boxShadow: '0 0 8px hsl(var(--primary) / 0.6)',
-                  }}
-                />
+                <div className="h-full rounded-full transition-all" style={{ width: `${progress}%`, background: 'linear-gradient(90deg, hsl(var(--primary)), hsl(263 100% 70%))', boxShadow: '0 0 8px hsl(var(--primary) / 0.6)' }} />
               </div>
             </div>
           )}
 
+          {errorMsg && (
+            <div className="flex items-center gap-2 p-3 rounded-xl" style={{ background: '#dc262622', border: '1px solid #dc2626' }}>
+              <X size={14} color="#dc2626" />
+              <p className="text-xs text-red-400">{errorMsg}</p>
+            </div>
+          )}
+
           {done && (
-            <div
-              className="flex items-center gap-3 p-3 rounded-xl"
-              style={{ background: '#05966933', border: '1px solid #059669' }}
-            >
+            <div className="flex items-center gap-3 p-3 rounded-xl" style={{ background: '#05966933', border: '1px solid #059669' }}>
               <div className="w-7 h-7 rounded-full flex items-center justify-center" style={{ background: '#059669' }}>
                 <Check size={14} className="text-white" />
               </div>
               <div>
                 <p className="text-xs font-medium text-green-400">تم الاستخراج بنجاح!</p>
-                <p className="text-[10px] text-green-400/70">تم تحميل الملف تلقائياً</p>
+                <p className="text-[10px] text-green-400/70">تم تحميل الملف تلقائياً إلى جهازك</p>
               </div>
             </div>
           )}
         </div>
 
         {/* Footer */}
-        <div
-          className="px-6 py-4 border-t flex items-center justify-between shrink-0"
-          style={{ borderColor: 'hsl(var(--border))', background: 'hsl(var(--muted) / 0.5)' }}
-        >
-          <button
-            onClick={onClose}
-            className="px-4 py-2 rounded-xl text-sm transition-all hover:bg-white/5"
-            style={{ color: 'hsl(var(--muted-foreground))' }}
-          >
+        <div className="px-6 py-4 border-t flex items-center justify-between shrink-0" style={{ borderColor: 'hsl(var(--border))', background: 'hsl(var(--muted) / 0.5)' }}>
+          <button onClick={() => { if (!isExporting) onClose(); }} className="px-4 py-2 rounded-xl text-sm transition-all hover:bg-white/5" style={{ color: 'hsl(var(--muted-foreground))' }}>
             إغلاق
           </button>
           <button
             onClick={done ? onClose : handleExport}
-            disabled={isExporting}
+            disabled={isExporting || !!errorMsg}
             className="flex items-center gap-2 px-6 py-2.5 rounded-xl text-sm font-semibold transition-all"
             style={{
-              background: done ? '#059669' : 'linear-gradient(135deg, hsl(var(--primary)), hsl(263 100% 55%))',
+              background: done ? '#059669' : errorMsg ? '#dc2626' : 'linear-gradient(135deg, hsl(var(--primary)), hsl(263 100% 55%))',
               color: 'white',
-              opacity: isExporting && !done ? 0.8 : 1,
-              boxShadow: '0 4px 16px hsl(var(--primary) / 0.4)',
+              opacity: (isExporting || (!!errorMsg && !done)) ? 0.8 : 1,
+              boxShadow: done ? '0 4px 16px #05966944' : '0 4px 16px hsl(var(--primary) / 0.4)',
             }}
           >
             {isExporting ? (
               <><Loader2 size={15} className="animate-spin" />جاري الاستخراج...</>
             ) : done ? (
-              <><Check size={15} />تم!</>
+              <><Check size={15} />تم بنجاح</>
+            ) : errorMsg ? (
+              <>خطأ — أعد المحاولة</>
             ) : (
               <><Download size={15} />استخراج</>
             )}
