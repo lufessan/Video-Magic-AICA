@@ -91,8 +91,9 @@ function drawClip(
 
   const clipX = clip.x !== undefined ? clip.x : 0;
   const clipY = clip.y !== undefined ? clip.y : 0;
-  const clipW = clip.width !== undefined ? clip.width : canvasW;
-  const clipH = clip.height !== undefined ? clip.height : canvasH;
+  // width/height are stored as percentages (0–100); default to 100% = full frame
+  const clipW = clip.width !== undefined ? clip.width : 100;
+  const clipH = clip.height !== undefined ? clip.height : 100;
   const absX = (clipX / 100) * canvasW;
   const absY = (clipY / 100) * canvasH;
   const absW = (clipW / 100) * canvasW;
