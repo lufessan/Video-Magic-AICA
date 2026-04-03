@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { useEditorStore } from '../store/editorStore';
 import { MenuType, Theme, TrackType } from '../types/editor';
+import ExportModal from './ExportModal';
 import {
   Film, Edit3, Eye, Sparkles, Music, Type, Download,
   Save, FolderOpen, Plus, Undo, Redo, Copy, Scissors,
@@ -113,6 +114,7 @@ export default function TopMenuBar() {
   const [editingName, setEditingName] = useState(false);
   const [projectName, setProjectName] = useState(project.name);
   const [notification, setNotification] = useState('');
+  const [showExportModal, setShowExportModal] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -167,8 +169,8 @@ export default function TopMenuBar() {
   };
 
   const handleExport = () => {
-    exportProjectInfo();
-    showNotification('تم تصدير تقرير المشروع ✓');
+    setShowExportModal(true);
+    setActiveMenu(null);
   };
 
   const menus: { id: MenuType; label: string; icon: React.ReactNode; items: MenuItemDef[] }[] = [
@@ -313,6 +315,7 @@ export default function TopMenuBar() {
   };
 
   return (
+    <>
     <div
       ref={menuRef}
       className="flex items-center h-11 px-3 gap-1 border-b select-none relative"
@@ -459,14 +462,14 @@ export default function TopMenuBar() {
           onClick={handleSave}
           className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg transition-all hover:brightness-110"
           style={{ background: 'hsl(var(--secondary))', color: 'hsl(var(--secondary-foreground))' }}
-          title="Ctrl+S"
+          title="Ctrl+S — حفظ المشروع كملف JSON"
         >
           <Save size={12} />
           <span>حفظ</span>
         </button>
         <button
           onClick={handleExport}
-          className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg transition-all"
+          className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg transition-all hover:scale-[1.03]"
           style={{
             background: 'linear-gradient(135deg, hsl(var(--primary)), hsl(263 75% 50%))',
             color: 'hsl(var(--primary-foreground))',
@@ -478,5 +481,11 @@ export default function TopMenuBar() {
         </button>
       </div>
     </div>
+
+    {/* Export Modal */}
+    {showExportModal && (
+      <ExportModal onClose={() => setShowExportModal(false)} />
+    )}
+  </>
   );
 }

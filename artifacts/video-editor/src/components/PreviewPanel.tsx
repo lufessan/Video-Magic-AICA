@@ -49,7 +49,10 @@ export default function PreviewPanel() {
     return () => { if (intervalRef.current) clearInterval(intervalRef.current); };
   }, [isPlaying]);
 
-  const togglePlay = () => setIsPlaying(!isPlaying);
+  const togglePlay = () => {
+    if (!isPlaying && totalClips === 0) return;
+    setIsPlaying(!isPlaying);
+  };
   const skipBackward = () => setCurrentTime(Math.max(0, currentTime - 5));
   const skipForward = () => setCurrentTime(Math.min(project.duration, currentTime + 5));
   const goToStart = () => { setCurrentTime(0); setIsPlaying(false); };
@@ -280,10 +283,17 @@ export default function PreviewPanel() {
             {/* Play/Pause */}
             <button
               onClick={togglePlay}
-              className="w-10 h-10 rounded-full flex items-center justify-center transition-all hover:scale-105"
-              style={{
+              disabled={totalClips === 0 && !isPlaying}
+              title={totalClips === 0 ? 'أضف مقاطع إلى الخط الزمني أولاً' : undefined}
+              className="w-10 h-10 rounded-full flex items-center justify-center transition-all"
+              style={totalClips === 0 ? {
+                background: 'hsl(var(--muted))',
+                cursor: 'not-allowed',
+                opacity: 0.5,
+              } : {
                 background: 'linear-gradient(135deg, hsl(var(--primary)), hsl(263 75% 50%))',
                 boxShadow: '0 0 16px hsl(var(--primary) / 0.5)',
+                cursor: 'pointer',
               }}
             >
               {isPlaying ? (
