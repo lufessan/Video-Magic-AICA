@@ -205,6 +205,74 @@ function ClipBlock({ clip, track, pixelsPerSecond, isSelected, onSelect, onRemov
   );
 }
 
+// ─── Transition Marker ────────────────────────────────────────────────────────
+interface TransitionMarkerProps {
+  clip: Clip;
+  pixelsPerSecond: number;
+  trackHeight: number;
+  onRemove: () => void;
+}
+
+function TransitionMarker({ clip, pixelsPerSecond, trackHeight, onRemove }: TransitionMarkerProps) {
+  if (!clip.transitionOut) return null;
+  const tr = clip.transitionOut;
+  // Marker sits at the END of the clip, spanning half the transition duration on each side
+  const centerX = (clip.startTime + clip.duration) * pixelsPerSecond;
+  const halfW = Math.max((tr.duration / 2) * pixelsPerSecond, 20);
+  const markerW = halfW * 2;
+  const markerH = trackHeight - 8;
+  const color = tr.color || '#f59e0b';
+
+  return (
+    <div
+      className="absolute flex flex-col items-center justify-center group select-none"
+      style={{
+        left: `${centerX - halfW}px`,
+        top: '4px',
+        width: `${markerW}px`,
+        height: `${markerH}px`,
+        zIndex: 20,
+        pointerEvents: 'all',
+        cursor: 'default',
+      }}
+      title={`انتقال: ${tr.name} (${tr.duration}ث)`}
+    >
+      {/* Diamond / rhombus shape */}
+      <div
+        style={{
+          width: '100%',
+          height: '100%',
+          background: `linear-gradient(135deg, ${color}55, ${color}33)`,
+          border: `2px solid ${color}cc`,
+          borderRadius: '6px',
+          clipPath: 'polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          backdropFilter: 'blur(2px)',
+        }}
+      />
+      {/* Label */}
+      <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+        <span className="text-[8px] font-bold" style={{ color, textShadow: '0 0 4px rgba(0,0,0,0.9)' }}>
+          {tr.icon || '⧫'}
+        </span>
+        {markerW > 50 && (
+          <span className="text-[7px] font-medium mt-0.5 truncate px-1" style={{ color: `${color}ee`, maxWidth: `${markerW - 4}px`, textShadow: '0 0 4px rgba(0,0,0,0.9)' }}>
+            {tr.name}
+          </span>
+        )}
+      </div>
+      {/* Remove button on hover */}
+      <button
+        className="absolute -top-2 -right-2 w-4 h-4 rounded-full bg-red-500 text-white text-[9px] font-bold items-center justify-center hidden group-hover:flex z-30 hover:bg-red-600"
+        onClick={e => { e.stopPropagation(); onRemove(); }}
+        title="حذف الانتقال"
+      >✕</button>
+    </div>
+  );
+}
+
 // ─── Main Timeline ────────────────────────────────────────────────────────────
 export default function Timeline() {
   const {
@@ -520,6 +588,16 @@ export default function Timeline() {
                       }}
                       onContextMenu={(e) => handleClipContextMenu(e, clip, track.id)}
                       onDragToTrack={handleDragToTrack}
+                    />
+                  ))}
+                  {/* Transition markers — rendered per clip that has transitionOut */}
+                  {track.clips.filter(c => c.transitionOut).map(clip => (
+                    <TransitionMarker
+                      key={`tr-${clip.id}`}
+                      clip={clip}
+                      pixelsPerSecond={pixelsPerSecond}
+                      trackHeight={track.height + 8}
+                      onRemove={() => updateClip(clip.id, { transitionOut: undefined } as Parameters<typeof updateClip>[1])}
                     />
                   ))}
                 </div>

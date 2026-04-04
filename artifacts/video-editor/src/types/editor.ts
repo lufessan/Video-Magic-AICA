@@ -17,6 +17,15 @@ export interface Keyframe {
   easing: EasingType;
 }
 
+export interface ClipTransitionData {
+  id: string;
+  name: string;
+  duration: number;
+  color: string;
+  icon: string;
+  source?: string;
+}
+
 export interface Clip {
   id: string;
   type: TrackType;
@@ -30,6 +39,8 @@ export interface Clip {
   speed?: number;
   filters?: string[];
   transition?: string;
+  transitionOut?: ClipTransitionData;
+  transitionIn?: ClipTransitionData;
   text?: string;
   fontSize?: number;
   fontFamily?: string;

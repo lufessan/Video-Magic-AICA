@@ -295,11 +295,59 @@ export default function EffectsPanel() {
     return useEditorStore.getState().project.tracks.find(t => t.type === 'effect')?.id || null;
   }, [project.tracks, addTrack]);
 
-  // ── Add to Timeline + Local ───────────────────────────────────
+  // ── Find the best clip target for a transition (clip at/before currentTime on video/image track) ─
+  const findTransitionTargetClip = useCallback(() => {
+    // If a clip is selected, use it
+    if (selectedClipId) {
+      const clip = project.tracks.flatMap(t => t.clips).find(c => c.id === selectedClipId);
+      if (clip) return clip;
+    }
+    // Otherwise find the clip whose end is closest to (or past) currentTime on a video/image track
+    let bestClip = null;
+    let bestDiff = Infinity;
+    for (const track of project.tracks) {
+      if (track.type !== 'video' && track.type !== 'image') continue;
+      for (const clip of track.clips) {
+        const clipEnd = clip.startTime + clip.duration;
+        // We want the clip whose end is nearest to currentTime from the left
+        const diff = Math.abs(clipEnd - currentTime);
+        if (diff < bestDiff) { bestDiff = diff; bestClip = clip; }
+      }
+    }
+    return bestClip;
+  }, [selectedClipId, project.tracks, currentTime]);
+
+  // ── TRANSITIONS: apply as transitionOut on clip ─────────────
+  const addTransitionToTimeline = useCallback((t: TransitionItem) => {
+    const targetClip = findTransitionTargetClip();
+    if (!targetClip) {
+      showToast('أضف مقطع فيديو أولاً ثم اختر نقطة القطع');
+      return;
+    }
+    updateClip(targetClip.id, {
+      transitionOut: {
+        id: t.id,
+        name: t.name,
+        duration: t.duration > 0 ? t.duration : 1,
+        color: t.color,
+        icon: t.icon,
+        source: t.source,
+      },
+    } as Parameters<typeof updateClip>[1]);
+    setAppliedId(t.id);
+    saveLocal({
+      id: t.id, type: 'transition', name: t.name,
+      color: t.color, thumbGradient: t.thumbGradient,
+      icon: t.icon, duration: t.duration, source: t.source, savedAt: Date.now(),
+    });
+    showToast(`✓ انتقال "${t.name}" يظهر الآن في نقطة القطع`);
+  }, [findTransitionTargetClip, updateClip, saveLocal, showToast]);
+
+  // ── EFFECTS: add as overlay clip on effect track ─────────────
   const addEffectToTimeline = useCallback((effect: EffectItem) => {
     const trackId = getEffectTrack();
     if (!trackId) return;
-    const clipId = addClip(trackId, {
+    addClip(trackId, {
       type: 'effect',
       name: effect.name,
       startTime: currentTime,
@@ -314,84 +362,102 @@ export default function EffectsPanel() {
       color: effect.color, thumbGradient: effect.thumbGradient,
       icon: effect.icon, cssFilter: effect.cssFilter, savedAt: Date.now(),
     });
-    showToast(`أُضيف "${effect.name}" إلى المحلي والتايم لاين`);
+    showToast(`✓ تأثير "${effect.name}" أُضيف في طبقة التأثيرات`);
   }, [getEffectTrack, addClip, currentTime, saveLocal, showToast]);
 
-  const addTransitionToTimeline = useCallback((t: TransitionItem) => {
-    const trackId = getEffectTrack();
-    if (!trackId) return;
-    addClip(trackId, {
-      type: 'effect',
-      name: t.name,
-      startTime: currentTime,
-      duration: t.duration > 0 ? t.duration : 1,
-      color: t.color,
-      filters: [],
-      opacity: 100,
-    });
-    setAppliedId(t.id);
-    saveLocal({
-      id: t.id, type: 'transition', name: t.name,
-      color: t.color, thumbGradient: t.thumbGradient,
-      icon: t.icon, duration: t.duration, source: t.source, savedAt: Date.now(),
-    });
-    showToast(`أُضيف "${t.name}" إلى المحلي والتايم لاين`);
-  }, [getEffectTrack, addClip, currentTime, saveLocal, showToast]);
-
+  // ── FILTERS: apply directly on selected clip ─────────────────
   const addFilterToTimeline = useCallback((f: FilterItem) => {
-    const trackId = getEffectTrack();
-    if (!trackId) return;
-    addClip(trackId, {
-      type: 'effect',
-      name: f.name,
-      startTime: currentTime,
-      duration: 3,
-      color: f.color,
-      filters: [f.cssFilter],
-      opacity: 100,
-    });
-    setAppliedId(f.id);
-    saveLocal({
-      id: f.id, type: 'filter', name: f.name,
-      color: f.color, thumbGradient: f.thumbGradient,
-      icon: f.icon, cssFilter: f.cssFilter, savedAt: Date.now(),
-    });
-    showToast(`أُضيف "${f.name}" إلى المحلي والتايم لاين`);
-  }, [getEffectTrack, addClip, currentTime, saveLocal, showToast]);
+    if (selectedClipId) {
+      // Apply directly to selected clip
+      const clip = project.tracks.flatMap(t => t.clips).find(c => c.id === selectedClipId);
+      const existing = clip?.filters || [];
+      const already = existing.includes(f.cssFilter);
+      updateClip(selectedClipId, { filters: already ? existing.filter(x => x !== f.cssFilter) : [...existing, f.cssFilter] });
+      setAppliedId(f.id);
+      saveLocal({
+        id: f.id, type: 'filter', name: f.name,
+        color: f.color, thumbGradient: f.thumbGradient,
+        icon: f.icon, cssFilter: f.cssFilter, savedAt: Date.now(),
+      });
+      showToast(`✓ فلتر "${f.name}" طُبق على المقطع المحدد`);
+    } else {
+      // No clip selected — add to effect track as overlay
+      const trackId = getEffectTrack();
+      if (!trackId) return;
+      addClip(trackId, {
+        type: 'effect',
+        name: f.name,
+        startTime: currentTime,
+        duration: 3,
+        color: f.color,
+        filters: [f.cssFilter],
+        opacity: 100,
+      });
+      setAppliedId(f.id);
+      saveLocal({
+        id: f.id, type: 'filter', name: f.name,
+        color: f.color, thumbGradient: f.thumbGradient,
+        icon: f.icon, cssFilter: f.cssFilter, savedAt: Date.now(),
+      });
+      showToast(`✓ فلتر "${f.name}" أُضيف (حدد مقطعاً لتطبيقه مباشرة)`);
+    }
+  }, [selectedClipId, project.tracks, updateClip, getEffectTrack, addClip, currentTime, saveLocal, showToast]);
 
+  // ── LOCAL items: dispatch by type ─────────────────────────────
   const addLocalToTimeline = useCallback((item: SavedItem) => {
-    const trackId = getEffectTrack();
-    if (!trackId) return;
-    addClip(trackId, {
-      type: 'effect',
-      name: item.name,
-      startTime: currentTime,
-      duration: item.duration || 3,
-      color: item.color,
-      filters: item.cssFilter ? [item.cssFilter] : [],
-      opacity: 100,
-    });
-    showToast(`أُضيف "${item.name}" إلى التايم لاين`);
-  }, [getEffectTrack, addClip, currentTime, showToast]);
+    if (item.type === 'transition') {
+      const targetClip = findTransitionTargetClip();
+      if (!targetClip) { showToast('أضف مقطع فيديو أولاً لتطبيق الانتقال'); return; }
+      updateClip(targetClip.id, {
+        transitionOut: {
+          id: item.id, name: item.name,
+          duration: item.duration || 1,
+          color: item.color, icon: item.icon || '⧫',
+          source: item.source,
+        },
+      } as Parameters<typeof updateClip>[1]);
+      showToast(`✓ انتقال "${item.name}" في نقطة القطع`);
+    } else if (item.type === 'filter') {
+      if (selectedClipId) {
+        const clip = project.tracks.flatMap(t => t.clips).find(c => c.id === selectedClipId);
+        const existing = clip?.filters || [];
+        updateClip(selectedClipId, { filters: [...existing, item.cssFilter || ''] });
+        showToast(`✓ فلتر "${item.name}" طُبق على المقطع`);
+      } else {
+        const trackId = getEffectTrack();
+        if (!trackId) return;
+        addClip(trackId, { type: 'effect', name: item.name, startTime: currentTime, duration: 3, color: item.color, filters: item.cssFilter ? [item.cssFilter] : [], opacity: 100 });
+        showToast(`✓ فلتر "${item.name}" في طبقة التأثيرات`);
+      }
+    } else {
+      // effect type
+      const trackId = getEffectTrack();
+      if (!trackId) return;
+      addClip(trackId, { type: 'effect', name: item.name, startTime: currentTime, duration: 3, color: item.color, filters: item.cssFilter ? [item.cssFilter] : [], opacity: 100 });
+      showToast(`✓ تأثير "${item.name}" في طبقة التأثيرات`);
+    }
+  }, [findTransitionTargetClip, updateClip, selectedClipId, project.tracks, getEffectTrack, addClip, currentTime, showToast]);
 
-  // ── Apply handlers ────────────────────────────────────────────
+  // ── Apply handlers (click without "+" button) ─────────────────
   const applyEffect = useCallback((effect: EffectItem) => {
     setAppliedId(effect.id);
-    if (selectedClipId) updateClip(selectedClipId, { filters: [effect.cssFilter || effect.id] });
-    else addEffectToTimeline(effect);
-  }, [selectedClipId, updateClip, addEffectToTimeline]);
+    if (selectedClipId) {
+      const clip = project.tracks.flatMap(t => t.clips).find(c => c.id === selectedClipId);
+      const existing = clip?.filters || [];
+      updateClip(selectedClipId, { filters: [...existing, effect.cssFilter || effect.id] });
+      showToast(`✓ تأثير "${effect.name}" طُبق على المقطع`);
+    } else addEffectToTimeline(effect);
+  }, [selectedClipId, project.tracks, updateClip, addEffectToTimeline, showToast]);
 
   const applyTransition = useCallback((t: TransitionItem) => {
     setAppliedId(t.id);
-    if (selectedClipId) updateClip(selectedClipId, { transition: t.id });
-    else addTransitionToTimeline(t);
-  }, [selectedClipId, updateClip, addTransitionToTimeline]);
+    addTransitionToTimeline(t);
+  }, [addTransitionToTimeline]);
 
   const applyFilter = useCallback((f: FilterItem) => {
     setAppliedId(f.id);
-    if (selectedClipId) updateClip(selectedClipId, { filters: [f.cssFilter] });
-    else addFilterToTimeline(f);
-  }, [selectedClipId, updateClip, addFilterToTimeline]);
+    addFilterToTimeline(f);
+  }, [addFilterToTimeline]);
 
   // ── Category pills ─────────────────────────────────────────────
   const cats = activeTab === 'effects'
@@ -469,7 +535,7 @@ export default function EffectsPanel() {
         onClick={(e) => { e.stopPropagation(); addTransitionToTimeline(t); }}
         className="absolute top-0.5 left-0.5 w-5 h-5 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-all hover:scale-110 z-10"
         style={{ background: '#f43f5e', color: 'white', boxShadow: '0 2px 8px rgba(0,0,0,0.4)' }}
-        title="أضف إلى المحلي والتايم لاين"
+        title="تطبيق الانتقال على نقطة القطع في التايم لاين"
       >
         <Plus size={10} />
       </button>
@@ -490,7 +556,7 @@ export default function EffectsPanel() {
         onClick={(e) => { e.stopPropagation(); addFilterToTimeline(f); }}
         className="absolute top-0.5 left-0.5 w-5 h-5 rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-all hover:scale-110 z-10"
         style={{ background: '#059669', color: 'white', boxShadow: '0 2px 8px rgba(0,0,0,0.4)' }}
-        title="أضف إلى المحلي والتايم لاين"
+        title="تطبيق الفلتر على المقطع المحدد (أو إضافته كطبقة)"
       >
         <Plus size={10} />
       </button>
