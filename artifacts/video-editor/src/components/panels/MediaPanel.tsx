@@ -1,10 +1,89 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { useEditorStore } from '../../store/editorStore';
 import { MediaItem } from '../../types/editor';
 import { Upload, Search, Plus, Image, Video, Music, Loader2, Globe, Mic, StopCircle, AlertCircle, RefreshCw } from 'lucide-react';
 import { searchPexelsPhotos, searchPexelsVideos, searchOpenVerseImages, searchOpenVerseAudio, OpenVerseImage, OpenVerseAudio, PexelsPhoto, PexelsVideo } from '../../lib/api';
 
 type TabType = 'local' | 'images' | 'videos' | 'audio' | 'record';
+
+interface UploadingItem {
+  id: string;
+  name: string;
+  progress: number;   // 0-100
+  type: 'video' | 'audio' | 'image';
+  sizeMB: number;
+  done: boolean;
+}
+
+// ── Coffee-cup upload progress card ──────────────────────────────
+function UploadCard({ item }: { item: UploadingItem }) {
+  const r = 22;
+  const circ = 2 * Math.PI * r;
+  const dash = circ * (item.progress / 100);
+
+  return (
+    <div
+      className="relative rounded-xl overflow-hidden flex flex-col items-center justify-center gap-1 p-2 select-none"
+      style={{
+        aspectRatio: '1',
+        background: item.done
+          ? 'linear-gradient(135deg, #1e3a5f, #1e4080)'
+          : 'linear-gradient(135deg, #0f172a, #1e293b)',
+        border: `1.5px solid ${item.done ? '#22d3ee60' : '#3b82f660'}`,
+        boxShadow: item.done ? '0 0 16px #22d3ee30' : 'none',
+      }}
+    >
+      {/* Circular progress ring + icon */}
+      <div className="relative flex items-center justify-center" style={{ width: 56, height: 56 }}>
+        <svg width={56} height={56} style={{ position: 'absolute', top: 0, left: 0, transform: 'rotate(-90deg)' }}>
+          {/* Track */}
+          <circle cx={28} cy={28} r={r} fill="none" stroke="#1e40af40" strokeWidth={4} />
+          {/* Progress arc */}
+          <circle
+            cx={28} cy={28} r={r} fill="none"
+            stroke={item.done ? '#22d3ee' : '#3b82f6'}
+            strokeWidth={4}
+            strokeLinecap="round"
+            strokeDasharray={`${dash} ${circ}`}
+            style={{ transition: 'stroke-dasharray 0.25s ease, stroke 0.3s' }}
+          />
+        </svg>
+        {/* Icon */}
+        <div className="z-10 text-center" style={{ fontSize: 20, lineHeight: 1 }}>
+          {item.done ? '✅' : item.type === 'video' ? '🎬' : item.type === 'audio' ? '🎵' : '🖼️'}
+        </div>
+        {/* Steam animation (only while uploading) */}
+        {!item.done && (
+          <div className="absolute -top-2 left-1/2 flex gap-1" style={{ transform: 'translateX(-50%)' }}>
+            {[0, 1, 2].map(i => (
+              <div key={i} style={{
+                width: 3, height: 8, borderRadius: 2,
+                background: '#60a5fa',
+                opacity: 0.7,
+                animation: `steam 1.2s ease-in-out ${i * 0.3}s infinite`,
+              }} />
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Progress text */}
+      <div className="text-center">
+        <div className="text-[11px] font-bold" style={{ color: item.done ? '#22d3ee' : '#60a5fa' }}>
+          {item.done ? 'اكتمل ✓' : `${Math.round(item.progress)}%`}
+        </div>
+        <div className="text-[8px] opacity-60 truncate max-w-[70px]" style={{ color: '#94a3b8' }}>
+          {item.name.length > 10 ? item.name.slice(0, 9) + '…' : item.name}
+        </div>
+        {!item.done && (
+          <div className="text-[7px] mt-0.5" style={{ color: '#64748b' }}>
+            {item.sizeMB.toFixed(1)} MB
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
 
 export default function MediaPanel() {
   const { mediaLibrary, addMediaItem, addClip, project, currentTime } = useEditorStore();
@@ -20,23 +99,105 @@ export default function MediaPanel() {
   const recordingChunksRef = useRef<Blob[]>([]);
   const recordingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const [recordingError, setRecordingError] = useState<string | null>(null);
+  const [uploadingItems, setUploadingItems] = useState<UploadingItem[]>([]);
+
+  // ── Steam keyframe animation injected once ──────────────────────
+  useEffect(() => {
+    const id = 'steam-keyframes';
+    if (!document.getElementById(id)) {
+      const style = document.createElement('style');
+      style.id = id;
+      style.textContent = `
+        @keyframes steam {
+          0%   { transform: translateY(0)  scaleX(1);   opacity: 0.7; }
+          50%  { transform: translateY(-6px) scaleX(1.4); opacity: 0.4; }
+          100% { transform: translateY(-12px) scaleX(0.8); opacity: 0; }
+        }
+      `;
+      document.head.appendChild(style);
+    }
+  }, []);
+
+  // ── Process a single file with animated progress ───────────────
+  const processFile = (file: File) => {
+    const uid = Math.random().toString(36).substr(2, 9);
+    const type: 'video' | 'audio' | 'image' = file.type.startsWith('video') ? 'video'
+      : file.type.startsWith('audio') ? 'audio' : 'image';
+    const sizeMB = file.size / (1024 * 1024);
+
+    // Add uploading placeholder
+    setUploadingItems(prev => [...prev, { id: uid, name: file.name, progress: 0, type, sizeMB, done: false }]);
+
+    // Animate progress to 40% immediately (reading)
+    let prog = 0;
+    const tick = () => {
+      prog = Math.min(prog + (Math.random() * 12 + 6), 40);
+      setUploadingItems(prev => prev.map(u => u.id === uid ? { ...u, progress: prog } : u));
+    };
+    const timer = setInterval(tick, 120);
+
+    const url = URL.createObjectURL(file);
+
+    const finish = (extraData: Partial<MediaItem> = {}) => {
+      clearInterval(timer);
+      // Animate to 100%
+      let p = prog;
+      const done = setInterval(() => {
+        p = Math.min(p + 15, 100);
+        setUploadingItems(prev => prev.map(u => u.id === uid ? { ...u, progress: p, done: p >= 100 } : u));
+        if (p >= 100) {
+          clearInterval(done);
+          const item: MediaItem = {
+            id: uid, type, name: file.name, url, source: 'local',
+            thumbnail: type === 'image' ? url : undefined,
+            ...extraData,
+          };
+          addMediaItem(item);
+          // Remove from uploading list after 1.5s
+          setTimeout(() => setUploadingItems(prev => prev.filter(u => u.id !== uid)), 1500);
+        }
+      }, 80);
+    };
+
+    if (type === 'video' || type === 'audio') {
+      // Get duration via HTML5 media element
+      const media = type === 'video' ? document.createElement('video') : document.createElement('audio');
+      media.preload = 'metadata';
+      media.onloadedmetadata = () => {
+        const duration = media.duration || 10;
+        let thumb: string | undefined;
+        if (type === 'video') {
+          try {
+            const canvas = document.createElement('canvas');
+            media.currentTime = Math.min(1, duration / 4);
+            media.onseeked = () => {
+              canvas.width = 160; canvas.height = 90;
+              const ctx = canvas.getContext('2d');
+              if (ctx) {
+                ctx.drawImage(media as HTMLVideoElement, 0, 0, 160, 90);
+                thumb = canvas.toDataURL('image/jpeg', 0.6);
+              }
+              finish({ duration, thumbnail: thumb });
+            };
+          } catch {
+            finish({ duration });
+          }
+        } else {
+          finish({ duration });
+        }
+      };
+      media.onerror = () => finish();
+      media.src = url;
+    } else {
+      // Image: brief delay to show animation
+      setTimeout(() => finish(), 600 + Math.random() * 400);
+    }
+  };
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files) return;
-    Array.from(files).forEach(file => {
-      const url = URL.createObjectURL(file);
-      const type = file.type.startsWith('video') ? 'video' : file.type.startsWith('audio') ? 'audio' : 'image';
-      const item: MediaItem = {
-        id: Math.random().toString(36).substr(2, 9),
-        type,
-        name: file.name,
-        url,
-        source: 'local',
-        thumbnail: type === 'image' ? url : undefined,
-      };
-      addMediaItem(item);
-    });
+    Array.from(files).forEach(processFile);
     e.target.value = '';
   };
 
@@ -44,19 +205,7 @@ export default function MediaPanel() {
     e.preventDefault();
     const files = e.dataTransfer.files;
     if (!files) return;
-    Array.from(files).forEach(file => {
-      const url = URL.createObjectURL(file);
-      const type = file.type.startsWith('video') ? 'video' : file.type.startsWith('audio') ? 'audio' : 'image';
-      const item: MediaItem = {
-        id: Math.random().toString(36).substr(2, 9),
-        type,
-        name: file.name,
-        url,
-        source: 'local',
-        thumbnail: type === 'image' ? url : undefined,
-      };
-      addMediaItem(item);
-    });
+    Array.from(files).forEach(processFile);
   };
 
   const addToTimeline = (item: { name: string; duration?: number; type: 'video' | 'audio' | 'image'; thumbnail?: string; url?: string; id: string }) => {
@@ -274,11 +423,23 @@ export default function MediaPanel() {
               />
             </div>
 
-            {mediaLibrary.length === 0 && (
+            {mediaLibrary.length === 0 && uploadingItems.length === 0 && (
               <p className="text-center text-[10px] text-[hsl(var(--muted-foreground))]">لا توجد ملفات محلية بعد</p>
             )}
 
-            {mediaLibrary.length > 0 && (
+            {/* Uploading items grid — always shown when there's activity */}
+            {uploadingItems.length > 0 && (
+              <div>
+                <p className="text-[9px] font-semibold mb-1.5 px-0.5" style={{ color: '#60a5fa' }}>
+                  ⬆ جارِ المعالجة ({uploadingItems.filter(u => !u.done).length} من {uploadingItems.length})
+                </p>
+                <div className="grid grid-cols-2 gap-2 mb-2">
+                  {uploadingItems.map(u => <UploadCard key={u.id} item={u} />)}
+                </div>
+              </div>
+            )}
+
+            {(mediaLibrary.length > 0 || uploadingItems.length > 0) && (
               <div className="grid grid-cols-2 gap-2">
                 {mediaLibrary
                   .filter(m => m.name.toLowerCase().includes(search.toLowerCase()))
