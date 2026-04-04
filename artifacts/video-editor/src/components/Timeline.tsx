@@ -4,7 +4,7 @@ import { Clip, Track } from '../types/editor';
 import {
   Plus, Lock, Unlock, Volume2, VolumeX, Trash2,
   Scissors, ZoomIn, ZoomOut, Layers, Copy, SplitSquareHorizontal,
-  VolumeOff, Eye, EyeOff, Diamond
+  VolumeOff, Eye, EyeOff, Diamond, ArrowUp, ArrowDown, X
 } from 'lucide-react';
 
 const CLIP_COLOR_MAP: Record<string, string> = {
@@ -277,15 +277,19 @@ function TransitionMarker({ clip, pixelsPerSecond, trackHeight, onRemove }: Tran
 export default function Timeline() {
   const {
     project, currentTime, setCurrentTime, zoom, setZoom, isPlaying,
-    addTrack, removeTrack, reorderTrack, toggleTrackMute, toggleTrackLock, toggleTrackVisible,
+    addTrack, removeTrack, toggleTrackMute, toggleTrackLock, toggleTrackVisible,
     selectedClipId, setSelectedClip, removeClip, splitClip, updateClip, addClip,
     reverseClip, mergeClips, duplicateClip, moveClipToTrack, keyframes,
   } = useEditorStore();
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const playheadDragRef = useRef<{ startX: number; startTime: number } | null>(null);
+  const regionDragRef = useRef<{ startX: number; startTime: number; scrollLeft: number } | null>(null);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; clip: Clip; trackId: string } | null>(null);
   const [isDraggingPlayhead, setIsDraggingPlayhead] = useState(false);
+  const [regionIn, setRegionIn] = useState<number | null>(null);
+  const [regionOut, setRegionOut] = useState<number | null>(null);
+  const [isDraggingRegion, setIsDraggingRegion] = useState(false);
 
   const pixelsPerSecond = 50 * zoom;
   const totalWidth = Math.max(project.duration * pixelsPerSecond + 200, 800);
@@ -363,13 +367,105 @@ export default function Timeline() {
     addClip(trackId, { ...clip, startTime: clip.startTime + clip.duration });
   };
 
-  const handleMoveTrack = (trackId: string, direction: 'up' | 'down') => {
-    reorderTrack(trackId, direction);
-  };
+  // Move a specific CLIP to an adjacent track (above or below)
+  const handleMoveClipToAdjacentTrack = useCallback((clipId: string, fromTrackId: string, direction: 'up' | 'down') => {
+    const tracks = project.tracks;
+    const fromIdx = tracks.findIndex(t => t.id === fromTrackId);
+    if (fromIdx === -1) return;
+    const targetIdx = direction === 'up' ? fromIdx - 1 : fromIdx + 1;
+    if (targetIdx < 0 || targetIdx >= tracks.length) {
+      // No adjacent track — create one and move there
+      addTrack('video');
+      const newTracks = useEditorStore.getState().project.tracks;
+      const newTrack = direction === 'up' ? newTracks[0] : newTracks[newTracks.length - 1];
+      if (newTrack) moveClipToTrack(clipId, fromTrackId, newTrack.id);
+      return;
+    }
+    const targetTrack = tracks[targetIdx];
+    moveClipToTrack(clipId, fromTrackId, targetTrack.id);
+  }, [project.tracks, addTrack, moveClipToTrack]);
 
   const handleMuteAudio = (clipId: string) => {
     updateClip(clipId, { audioMuted: true } as Parameters<typeof updateClip>[1]);
   };
+
+  // Delete all clips (or portions) that fall within [regionIn, regionOut]
+  const handleDeleteRegion = useCallback(() => {
+    if (regionIn === null || regionOut === null) return;
+    const rIn = Math.min(regionIn, regionOut);
+    const rOut = Math.max(regionIn, regionOut);
+    const { updateClip: uc, removeClip: rc } = useEditorStore.getState();
+
+    project.tracks.forEach(track => {
+      track.clips.forEach(clip => {
+        const cStart = clip.startTime;
+        const cEnd = clip.startTime + clip.duration;
+
+        // Clip fully inside region → delete
+        if (cStart >= rIn && cEnd <= rOut) {
+          rc(clip.id);
+          return;
+        }
+        // Clip fully outside region → keep
+        if (cEnd <= rIn || cStart >= rOut) return;
+
+        // Clip starts before region and ends inside → trim end
+        if (cStart < rIn && cEnd > rIn && cEnd <= rOut) {
+          uc(clip.id, { duration: rIn - cStart } as Parameters<typeof updateClip>[1]);
+          return;
+        }
+        // Clip starts inside region and ends after → trim start
+        if (cStart >= rIn && cStart < rOut && cEnd > rOut) {
+          uc(clip.id, { startTime: rOut, duration: cEnd - rOut } as Parameters<typeof updateClip>[1]);
+          return;
+        }
+        // Clip spans the whole region → split: keep left and right parts, remove middle
+        if (cStart < rIn && cEnd > rOut) {
+          // Left part: trim
+          uc(clip.id, { duration: rIn - cStart } as Parameters<typeof updateClip>[1]);
+          // Right part: add new clip
+          addClip(track.id, { ...clip, startTime: rOut, duration: cEnd - rOut });
+        }
+      });
+    });
+    // Clear selection
+    setRegionIn(null);
+    setRegionOut(null);
+  }, [regionIn, regionOut, project.tracks, updateClip, removeClip, addClip]);
+
+  // Region drag on timeline body (Shift+drag)
+  const handleTimelineBodyMouseDown = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
+    if (!e.shiftKey) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const rect = e.currentTarget.getBoundingClientRect();
+    const scrollLeft = scrollRef.current?.scrollLeft || 0;
+    const x = e.clientX - rect.left + scrollLeft;
+    const time = Math.max(0, x / pixelsPerSecond);
+    setRegionIn(time);
+    setRegionOut(time);
+    regionDragRef.current = { startX: e.clientX, startTime: time, scrollLeft };
+    setIsDraggingRegion(true);
+
+    const onMouseMove = (ev: MouseEvent) => {
+      if (!regionDragRef.current) return;
+      const dx = ev.clientX - regionDragRef.current.startX;
+      const dt = dx / pixelsPerSecond;
+      const newTime = Math.max(0, regionDragRef.current.startTime + dt);
+      if (dt < 0) { setRegionIn(newTime); setRegionOut(regionDragRef.current.startTime); }
+      else { setRegionIn(regionDragRef.current.startTime); setRegionOut(newTime); }
+    };
+    const onMouseUp = () => {
+      regionDragRef.current = null;
+      setIsDraggingRegion(false);
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
+    };
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onMouseUp);
+  }, [pixelsPerSecond]);
+
+  const clearRegion = () => { setRegionIn(null); setRegionOut(null); };
 
   const addNewTrack = () => { addTrack('video'); };
 
@@ -434,6 +530,63 @@ export default function Timeline() {
           title="أضف كي فريم عند الوقت الحالي للمقطع المحدد">
           <Diamond size={10} /> كي فريم
         </button>
+
+        {/* Move selected clip up/down */}
+        {selectedClipId && (() => {
+          const selTrackId = project.tracks.find(t => t.clips.some(c => c.id === selectedClipId))?.id;
+          return selTrackId ? (
+            <>
+              <button
+                onClick={() => handleMoveClipToAdjacentTrack(selectedClipId, selTrackId, 'up')}
+                className="flex items-center gap-0.5 px-2 py-1 rounded-lg text-[10px] font-medium transition-all hover:bg-white/10"
+                style={{ color: '#818cf8', border: '1px solid #818cf830' }}
+                title="نقل المقطع للطبقة أعلاه">
+                <ArrowUp size={10} /> أعلى
+              </button>
+              <button
+                onClick={() => handleMoveClipToAdjacentTrack(selectedClipId, selTrackId, 'down')}
+                className="flex items-center gap-0.5 px-2 py-1 rounded-lg text-[10px] font-medium transition-all hover:bg-white/10"
+                style={{ color: '#818cf8', border: '1px solid #818cf830' }}
+                title="نقل المقطع للطبقة أسفله">
+                <ArrowDown size={10} /> أسفل
+              </button>
+            </>
+          ) : null;
+        })()}
+
+        {/* Region select & delete */}
+        <div className="flex items-center gap-1 border-r border-l px-2" style={{ borderColor: 'hsl(var(--border))' }}>
+          <span className="text-[9px] text-[hsl(var(--muted-foreground))] opacity-60">منطقة:</span>
+          <button
+            onClick={() => setRegionIn(currentTime)}
+            className="px-1.5 py-0.5 rounded text-[9px] font-mono transition-all hover:bg-white/10"
+            style={{ color: regionIn !== null ? '#f59e0b' : 'hsl(var(--muted-foreground))', border: `1px solid ${regionIn !== null ? '#f59e0b50' : 'transparent'}` }}
+            title="ضبط نقطة البداية عند الرأس الحالي (I)">
+            I {regionIn !== null ? formatTime(regionIn) : '--'}
+          </button>
+          <button
+            onClick={() => setRegionOut(currentTime)}
+            className="px-1.5 py-0.5 rounded text-[9px] font-mono transition-all hover:bg-white/10"
+            style={{ color: regionOut !== null ? '#f59e0b' : 'hsl(var(--muted-foreground))', border: `1px solid ${regionOut !== null ? '#f59e0b50' : 'transparent'}` }}
+            title="ضبط نقطة النهاية عند الرأس الحالي (O)">
+            O {regionOut !== null ? formatTime(regionOut) : '--'}
+          </button>
+          {(regionIn !== null || regionOut !== null) && (
+            <>
+              <button
+                onClick={handleDeleteRegion}
+                disabled={regionIn === null || regionOut === null}
+                className="flex items-center gap-0.5 px-2 py-0.5 rounded text-[9px] font-medium transition-all hover:brightness-110"
+                style={{ background: 'rgba(239,68,68,0.2)', color: '#ef4444', border: '1px solid #ef444440' }}
+                title="حذف كل المقاطع داخل المنطقة المحددة">
+                <Trash2 size={9} /> حذف المنطقة
+              </button>
+              <button onClick={clearRegion} className="p-0.5 rounded hover:bg-white/10" title="إلغاء التحديد">
+                <X size={10} className="text-[hsl(var(--muted-foreground))]" />
+              </button>
+            </>
+          )}
+        </div>
 
         <div className="flex-1" />
 
@@ -554,7 +707,48 @@ export default function Timeline() {
             </div>
 
             {/* Tracks */}
-            <div className="relative">
+            <div className="relative" onMouseDown={handleTimelineBodyMouseDown}>
+              {/* Region selection overlay */}
+              {regionIn !== null && regionOut !== null && (() => {
+                const rLeft = Math.min(regionIn, regionOut) * pixelsPerSecond;
+                const rRight = Math.max(regionIn, regionOut) * pixelsPerSecond;
+                const rWidth = rRight - rLeft;
+                const totalH = project.tracks.reduce((a, t) => a + t.height + 8, 0);
+                return rWidth > 2 ? (
+                  <div
+                    className="absolute top-0 z-30 pointer-events-none"
+                    style={{
+                      left: `${rLeft}px`, width: `${rWidth}px`, height: `${totalH}px`,
+                      background: isDraggingRegion ? 'rgba(251,191,36,0.15)' : 'rgba(239,68,68,0.12)',
+                      border: `1px solid ${isDraggingRegion ? 'rgba(251,191,36,0.5)' : 'rgba(239,68,68,0.4)'}`,
+                      borderRadius: '2px',
+                    }}
+                  >
+                    {/* Left edge */}
+                    <div className="absolute top-0 bottom-0 left-0 w-0.5" style={{ background: isDraggingRegion ? '#fbbf24' : '#ef4444' }} />
+                    {/* Right edge */}
+                    <div className="absolute top-0 bottom-0 right-0 w-0.5" style={{ background: isDraggingRegion ? '#fbbf24' : '#ef4444' }} />
+                    {/* Label */}
+                    <div className="absolute top-1 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded text-[8px] font-bold whitespace-nowrap"
+                      style={{ background: isDraggingRegion ? '#fbbf24' : '#ef4444', color: '#000' }}>
+                      {formatTime(Math.abs(regionOut - regionIn))}
+                    </div>
+                  </div>
+                ) : null;
+              })()}
+              {/* Region In marker */}
+              {regionIn !== null && (
+                <div className="absolute top-0 z-25 pointer-events-none" style={{ left: `${regionIn * pixelsPerSecond}px`, width: '2px', height: '100%', background: '#f59e0b', opacity: 0.9 }}>
+                  <div className="absolute top-0 left-0 text-[7px] font-bold px-0.5" style={{ background: '#f59e0b', color: '#000' }}>I</div>
+                </div>
+              )}
+              {/* Region Out marker */}
+              {regionOut !== null && (
+                <div className="absolute top-0 z-25 pointer-events-none" style={{ left: `${regionOut * pixelsPerSecond}px`, width: '2px', height: '100%', background: '#f59e0b', opacity: 0.9 }}>
+                  <div className="absolute top-0 left-0 text-[7px] font-bold px-0.5" style={{ background: '#f59e0b', color: '#000' }}>O</div>
+                </div>
+              )}
+
               {project.tracks.map((track) => (
                 <div
                   key={track.id}
@@ -660,8 +854,8 @@ export default function Timeline() {
             onSplit={() => { splitClip(contextMenu.clip.id, currentTime); setContextMenu(null); }}
             onDuplicate={() => { handleDuplicate(contextMenu.clip, contextMenu.trackId); setContextMenu(null); }}
             onMuteAudio={() => { handleMuteAudio(contextMenu.clip.id); setContextMenu(null); }}
-            onMoveUp={() => { handleMoveTrack(contextMenu.trackId, 'up'); setContextMenu(null); }}
-            onMoveDown={() => { handleMoveTrack(contextMenu.trackId, 'down'); setContextMenu(null); }}
+            onMoveUp={() => { handleMoveClipToAdjacentTrack(contextMenu.clip.id, contextMenu.trackId, 'up'); setContextMenu(null); }}
+            onMoveDown={() => { handleMoveClipToAdjacentTrack(contextMenu.clip.id, contextMenu.trackId, 'down'); setContextMenu(null); }}
             onReverse={() => { reverseClip(contextMenu.clip.id); setContextMenu(null); }}
             onMergeWithNext={nextClip ? () => { mergeClips(contextMenu.clip.id, nextClip.id); setContextMenu(null); } : null}
           />
